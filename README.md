@@ -13,15 +13,16 @@ actions everywhere and an optional local Ollama adapter for simulator testing.
 See [the native assistant handoff](docs/native-assistant.md) for implementation,
 calendar setup, local evaluation, migration behavior, and remaining release gates.
 
-Aurora does not include cloud sync, an Apple Watch companion app, encrypted
-import/export, or cloud AI. Background refresh is opportunistic and opt-in.
+Aurora keeps everything on the device: records live in local storage and AI runs
+on-device. Cloud sync, an Apple Watch companion app, and encrypted import/export
+are future ideas. Background refresh is opportunistic and opt-in.
 
 ## Layout
 
 - `Aurora/` is the SwiftUI app: screens, components, HealthKit, reminders
   and on-device storage.
-- `AuroraCore/` is the app's logic as a Swift package with no dependencies
-  beyond Foundation: models, the alertness estimate, presentation, sample
+- `AuroraCore/` is the app's logic as a Swift package that depends on
+  Foundation alone: models, the alertness estimate, presentation, sample
   data, CSV export, and the reader for data saved by the earlier React Native
   build. See `AuroraCore/README.md`.
 - `AuroraTests/` and `AuroraUITests/` are the app's unit and UI tests.
@@ -32,12 +33,11 @@ commit to see it.
 
 ## Requirements
 
-- macOS with stable Xcode 26.6 or 27.x. Never use a beta Xcode for release
-  work.
+- macOS with stable Xcode 26.6 or 27.x. Release work uses a stable Xcode.
 - iOS 17 or later on the device or simulator.
 
-Nothing else is needed to build the app. Node.js 24 is only used for the
-website and the icon script.
+Xcode is all you need to build the app. Node.js 24 is used for the website and
+the icon script.
 
 ## Develop in Xcode
 
@@ -49,11 +49,12 @@ open Aurora.xcodeproj
 
 Select the shared `Aurora` scheme and an iPhone or iPad destination, then Run.
 HealthKit needs a signed build: set your team under Signing & Capabilities.
-Unsigned builds can't reach HealthKit, so Health access reads as not set up.
+A signed build reaches HealthKit; in an unsigned build, Health access reads as
+not set up.
 
 ## Project layout
 
-- `AuroraCore/` is a Swift package with every rule that doesn't need UIKit:
+- `AuroraCore/` is a Swift package with every rule that runs on Foundation alone:
   the records and their validation, the alertness, caffeine, and sleep
   models, what each screen says, CSV export, Sample Data, and the import of
   data left by the old React Native build. It builds and tests on macOS and
@@ -69,23 +70,20 @@ folders join their target without editing the project file.
 ## Data
 
 State is one JSON file in Application Support, excluded from device backups.
-The app checks that exclusion before reading anything and shows a recovery
-screen if it can't confirm it.
+The app confirms that exclusion before reading and shows a recovery screen
+whenever the exclusion needs attention.
 
 On first launch, Aurora imports records left by the React Native build
-(`Documents/mmkv/aurora`) and then removes that store. If the old store can't
-be read, it is left in place untouched.
+(`Documents/mmkv/aurora`) and removes that store once the import succeeds.
 
 ## App permissions
 
 - Apple Health has three separate opt-ins: read Sleep Analysis, read dietary
   caffeine, and add caffeine saved in Aurora. Imported records are read-only;
-  Aurora edits or deletes only samples it wrote. Erase leaves those samples in
+  Aurora edits or deletes only samples it wrote. Erase keeps those samples in
   Health.
-- The daily cutoff reminder is a local notification. It needs no push
-  entitlement.
-- If Health access is unavailable, denied, or empty, manual logging and
-  Sample Data still work.
+- The daily cutoff reminder is a local notification, scheduled on the device.
+- Manual logging and Sample Data work in every Health access state.
 
 ## Checks
 
@@ -111,14 +109,14 @@ npm run build
 ```
 
 Set `VITE_AURORA_APP_STORE_URL`, `VITE_AURORA_GUMROAD_URL`, and
-`VITE_AURORA_TESTFLIGHT_URL` only after the corresponding public links exist.
+`VITE_AURORA_TESTFLIGHT_URL` once the corresponding public links exist.
 
 ## App Store and TestFlight
 
-Aurora targets a paid App Store v0.1.1 release (US$4.99 upfront, no in-app
-purchases; App Privacy label "Data Not Collected"), with free TestFlight beta
-testing and an optional Gumroad companion guide. TestFlight access must not be
-sold, and a raw IPA must not be distributed as the product.
+Aurora targets a paid App Store v0.1.1 release (US$4.99 upfront, one-time
+purchase; App Privacy label "Data Not Collected"), with free TestFlight beta
+testing and an optional Gumroad companion guide. TestFlight access stays free,
+and the product ships through the App Store.
 
 See `docs/demo-release.md` for release checks and device smoke tests. Upload
 TestFlight builds with the Release (TestFlight) workflow: dispatch it manually

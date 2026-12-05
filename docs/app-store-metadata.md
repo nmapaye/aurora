@@ -14,20 +14,20 @@ A little clarity for your day. Aurora helps you explore recorded sleep, caffeine
 
 - Review and save caffeine or manual sleep entries, with editable times and Undo.
 - Optionally read sleep and caffeine from Apple Health, and add caffeine you save in Aurora. Each is a separate choice.
-- Explore recorded trends and missing information without invented measurements.
+- Explore recorded trends, with gaps shown as gaps and every number traced to your records.
 - Take a 30-second reaction test and compare it with your own recent results once you have three tests.
-- Review selected calendars synced with Apple Calendar. Changes require a specific preview and your approval. Direct Google sign-in is deferred from this beta.
+- Review selected calendars synced with Apple Calendar. Each change shows a specific preview and waits for your approval. Google calendars come through Apple Calendar sync in this beta.
 - Export records through the native share sheet.
 - Opt into a morning briefing and reminders at times you set, including times after you wake.
 - Optionally follow up on yesterday’s drinks, so logging one takes a tap.
 
-Your health records and calculations stay on your device. Supported devices can classify requests using local intelligence; explicit quick actions remain available when local models are unavailable. Calendars synced with Apple Calendar can be included; direct Google sign-in is disabled in this beta. Aurora has no cloud AI inference, API keys, subscription, or Aurora account.
+Your health records and calculations stay on your device. Supported devices can classify requests using local intelligence, and explicit quick actions work on every supported device. Calendars synced with Apple Calendar can be included. Aurora runs its AI on the device and is a one-time purchase you use account-free.
 
-Alertness values are estimates, not measurements. Aurora doesn’t prescribe caffeine doses or sleep schedules, and it is not a medical device. Informational only. Doesn’t diagnose, treat, cure or prevent any condition. Check with a doctor before medical decisions.
+Alertness values are estimates from your own records, and caffeine and sleep choices stay yours. Aurora is a wellness app, not a medical device. Informational only. Doesn’t diagnose, treat, cure or prevent any condition. Check with a doctor before medical decisions.
 
 ## Commercial defaults
 
-Paid upfront: US$4.99 base price; free TestFlight beta. Initial English storefronts: United States, Canada, United Kingdom, Australia, and New Zealand, subject to regional review. No in-app purchases in v0.1.1.
+Paid upfront: US$4.99 base price; free TestFlight beta. Initial English storefronts: United States, Canada, United Kingdom, Australia, and New Zealand, subject to regional review. v0.1.1 is a single upfront purchase.
 
 App Privacy: Data Not Collected. Health, caffeine, sleep, and reaction data stay on the device and are never sent to the developer or third parties; `Aurora/PrivacyInfo.xcprivacy` declares no collected data types and no tracking. Calendar access uses EventKit; iOS may sync calendars through the account provider configured by the person. This beta does not authenticate directly with Google or call its Calendar API, and Aurora runs no server. CSV export happens only through the user-initiated share sheet.
 

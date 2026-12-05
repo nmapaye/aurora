@@ -22,7 +22,7 @@ const waitlistBody = [
   "",
   "Device (iPhone / iPad / both):",
   "",
-  "Please don't include health information.",
+  "Please keep this email to your name and device.",
 ].join("\r\n");
 export const waitlistMailto = `mailto:${waitlistEmail}?subject=${encodeURIComponent(
   "Aurora waitlist",
@@ -43,7 +43,7 @@ const features = [
   },
   {
     title: "Calendar, with approval",
-    body: "Calendar changes happen only after you approve them.",
+    body: "Calendar changes happen when you approve them.",
   },
   {
     title: "Reaction test",
@@ -51,7 +51,7 @@ const features = [
   },
   {
     title: "Exports and reminders",
-    body: "Export anytime. Reminders stay off until you turn them on.",
+    body: "Export anytime. Reminders start when you turn them on.",
   },
 ];
 
@@ -141,7 +141,7 @@ export default function App() {
             </div>
             <figcaption>
               Interactive illustration: sample sleep and caffeine, your own KSS
-              rating. Nothing is saved or sent.
+              rating. Everything stays in this browser tab.
             </figcaption>
           </figure>
           <div className="hero-meta">
@@ -190,9 +190,9 @@ export default function App() {
         >
           <div className="section-heading">
             <h2 id="preview-title">
-              Missing is
+              Missing stays
               <br />
-              never zero.
+              missing.
             </h2>
             <p>
               Rate how sleepy you feel. Explore sleep and caffeine records
@@ -255,10 +255,10 @@ export default function App() {
             <summary>About KSS and this preview</summary>
             <p>
               The Karolinska Sleepiness Scale (1–9) records how sleepy you feel.
-              It is not calculated from sleep or caffeine, and it does not
-              measure performance or diagnose a condition. This demo does not
-              run Aurora’s model or connect to Apple Health. Aurora does not
-              prescribe caffeine or sleep schedules.
+              It is a self-rating, separate from your sleep and caffeine records,
+              from performance testing and from medical diagnosis. This demo runs
+              on sample values, apart from Aurora’s model and Apple Health.
+              Caffeine and sleep choices stay yours.
             </p>
             <p>
               Scale labels: Åkerstedt Miley, Kecklund &amp; Åkerstedt (2016),{" "}
@@ -283,7 +283,7 @@ export default function App() {
             <h2 id="release-title">
               In the making.
               <br />
-              Not released yet.
+              Coming soon.
             </h2>
           </div>
           <div className="release-grid">
@@ -312,8 +312,8 @@ export default function App() {
             <article className="release-card">
               <h3>Private by design</h3>
               <p>
-                Your records stay on your device. No account, no analytics SDK,
-                no cloud AI.
+                Your records, estimates and AI all stay on your device. Open the
+                app and start logging right away.
               </p>
               <a className="text-link" href="privacy.html">
                 Read the privacy policy
@@ -328,7 +328,7 @@ export default function App() {
           A product by <strong>Nathaniel Mapaye</strong>
           <Arrow />
         </a>
-        <p className="footer-note">Informational only. Not medical advice.</p>
+        <p className="footer-note">Informational only, for general wellness. Ask a doctor for medical advice.</p>
         <nav aria-label="Footer">
           <a href="privacy.html">Privacy Policy</a>
           <a href="terms.html">Terms</a>
@@ -508,7 +508,7 @@ function WaitlistForm() {
       .catch(() => {
         if (!cancelled) {
           setState("error");
-          setMessage("The spam check didn't load. You can email me to join instead.");
+          setMessage("Reload the page to run the spam check again, or email me to join.");
         }
       });
     return () => {
@@ -541,12 +541,12 @@ function WaitlistForm() {
       setState("error");
       setMessage(
         data.error === "invalid_email"
-          ? "That email address doesn't look right."
-          : "That didn't go through. Try again, or email me to join instead.",
+          ? "Check the email address and try again."
+          : "Please try again, or email me to join.",
       );
     } catch {
       setState("error");
-      setMessage("That didn't go through. Try again, or email me to join instead.");
+      setMessage("Please try again, or email me to join.");
     } finally {
       setToken("");
       if (widgetId.current) window.turnstile?.reset(widgetId.current);
