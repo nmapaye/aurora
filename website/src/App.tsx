@@ -258,7 +258,6 @@ export default function App() {
               It is a self-rating, separate from your sleep and caffeine records,
               from performance testing and from medical diagnosis. This demo runs
               on sample values, apart from Aurora’s model and Apple Health.
-              Caffeine and sleep choices stay yours.
             </p>
             <p>
               Scale labels: Åkerstedt Miley, Kecklund &amp; Åkerstedt (2016),{" "}
@@ -312,8 +311,7 @@ export default function App() {
             <article className="release-card">
               <h3>Private by design</h3>
               <p>
-                Your records, estimates and AI all stay on your device. Open the
-                app and start logging right away.
+                Your records, estimates and AI all stay on your device.
               </p>
               <a className="text-link" href="privacy.html">
                 Read the privacy policy

@@ -21,9 +21,9 @@ A little clarity for your day. Aurora helps you explore recorded sleep, caffeine
 - Opt into a morning briefing and reminders at times you set, including times after you wake.
 - Optionally follow up on yesterday’s drinks, so logging one takes a tap.
 
-Your health records and calculations stay on your device. Supported devices can classify requests using local intelligence, and explicit quick actions work on every supported device. Calendars synced with Apple Calendar can be included. Aurora runs its AI on the device and is a one-time purchase you use account-free.
+Your health records and calculations stay on your device. Supported devices can classify requests using local intelligence, and explicit quick actions work on every supported device. Calendars synced with Apple Calendar can be included.
 
-Alertness values are estimates from your own records, and caffeine and sleep choices stay yours. Aurora is a wellness app, not a medical device. Informational only. Doesn’t diagnose, treat, cure or prevent any condition. Check with a doctor before medical decisions.
+Alertness values are estimates from your own records. Aurora is a wellness app, not a medical device. Informational only. Doesn’t diagnose, treat, cure or prevent any condition. Check with a doctor before medical decisions.
 
 ## Commercial defaults
 
