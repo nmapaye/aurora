@@ -10,7 +10,7 @@ Store Connect limit.
 
 **Beta App Description** (limit 4,000 characters)
 
-Aurora is a private assistant for your energy and daily rhythm on iPhone and iPad. Log caffeine and sleep in a tap, ask how much caffeine is in a drink, see an estimate of your alertness and of the caffeine still in you at bedtime, take a 30-second reaction test, and review the day's commitments from the calendars you choose. Everything stays on your device: there is no account, no server, no analytics and no cloud AI. Aurora gives estimates, not medical advice.
+See how much caffeine you'll take to bed. Log a drink in a tap, and Aurora charts it through the day, flags your last call, and keeps every record on your iPhone or iPad. You can also log sleep, ask how much caffeine is in a drink, see an estimate of your alertness, take a 30-second reaction test, and review the day's commitments from the calendars you choose. Aurora's estimates and AI run on the device. Aurora gives wellness estimates; for medical advice, see your doctor.
 
 **Feedback Email**: a monitored address the owner chooses. The address already
 published on the Aurora Terms page is `nmapaye@outlook.com`.
@@ -25,20 +25,20 @@ published on the Aurora Terms page is `nmapaye@outlook.com`.
 - Sign-in required: **No**. Aurora has no account.
 - Review notes (limit 4,000 characters):
 
-Aurora needs no account or sign-in, and it has no server. All records, conversation and estimates stay on the device and are excluded from device backups.
+Aurora works account-free and runs entirely on the device. All records, conversation and estimates stay on the device and are excluded from device backups.
 
 Permissions are optional and asked only when a feature needs them:
 - Apple Health (three separate choices under the settings button at the top → Connections → Apple Health): read Sleep Analysis, read dietary caffeine, and add caffeine saved in Aurora. Imported samples stay read-only; Aurora changes or removes only caffeine samples it wrote. Denying Health leaves manual logging available.
-- Calendars (EventKit full access): Aurora reads only calendars the person selects and changes an event only after the person approves a fresh preview. It never notifies attendees.
-- Camera: only for Log from Photo. The photo is read on the device with Apple's Vision framework, never uploaded, and discarded after Save or Cancel. The caffeine amount comes from Aurora's bundled database (manufacturer labels and USDA FoodData Central), never from the photo. Choosing an existing photo uses the system photo picker, which needs no permission.
+- Calendars (EventKit full access): Aurora reads only calendars the person selects and changes an event when the person approves a fresh preview, and leaves attendee notifications to the person.
+- Camera: only for Log from Photo. The photo is read on the device with Apple's Vision framework, stays on the device, and is discarded after Save or Cancel. The photo identifies the drink, and the caffeine amount comes from Aurora's bundled database (manufacturer labels and USDA FoodData Central). Choosing an existing photo uses the system photo picker, which needs no permission.
 - Microphone and speech recognition: only while dictating a request, with on-device recognition.
 - Notifications: optional reminders the person turns on.
 
 To test HealthKit: in the Health app add a Sleep sample and a Caffeine sample. In Aurora tap the settings button at the top, open Connections → Apple Health and turn on the three choices. The imported samples appear as read-only records. Log a drink in Aurora (the Log caffeine tile, then Save), then check Health → Nutrition → Caffeine for Aurora's sample.
 
-To try Aurora without Health: tap the Log caffeine tile above the message field, or type "how much caffeine is in a latte" or "I had a cold brew at 9". The records button at the top (clock icon) → Sleep → Load Sample Data fills the app with labeled synthetic records.
+To try Aurora with manual logging: tap the Log caffeine tile above the message field, or type "how much caffeine is in a latte" or "I had a cold brew at 9". The records button at the top (clock icon) → Sleep → Load Sample Data fills the app with labeled synthetic records.
 
-Intelligence is local. On devices with Apple Intelligence (iOS 26 or later) Aurora uses Apple's on-device Foundation Models only to understand typed requests; every number comes from Aurora's own code. Quick actions work offline and without Apple Intelligence.
+Intelligence is local. On devices with Apple Intelligence (iOS 26 or later) Aurora uses Apple's on-device Foundation Models only to understand typed requests; every number comes from Aurora's own code. Quick actions work offline and on every supported device.
 
 Aurora is a wellness tool for adults, not a medical device. It doesn't diagnose, treat or prevent any condition. Terms: https://aurora.nmapaye.com/terms.html
 
@@ -52,13 +52,13 @@ Thanks for testing Aurora. Please try:
 - Log from Photo: tap the camera button by the message field, photograph a drink or pick a photo, then check the drink and amount before you save.
 - Sleep: tap Log sleep, or turn on Apple Health sleep reading under the settings button at the top → Connections.
 - Estimates: "How is my energy?", "Show my energy curve", the Sleep Impact sheet on a drink card, and the half-life suggestion under Records, exports and privacy once you have a few days of records.
-- Reminders: set a caffeine cutoff and a wake reminder; Aurora should send no more of its own notifications each day than you allow.
+- Reminders: set a caffeine cutoff and a wake reminder; Aurora should keep its own notifications within the daily number you allow.
 - Calendar: select a calendar and review the day. Only approve a change you really want made.
 - Reaction test: tap Reaction test and run the full 30 seconds.
 - Accessibility: largest text size, VoiceOver, Reduce Motion, light and dark mode, on iPhone and iPad.
 - Erase: records button → Records, exports and privacy → Erase All Local Data, then relaunch.
 
-Send feedback with a screenshot from TestFlight. Please leave out health details, calendar details and anything else you don't want the developer to see.
+Send feedback with a screenshot from TestFlight. Please share only details you're happy for the developer to see, and keep health and calendar details private.
 
 ## Public testing group setup
 
@@ -77,5 +77,5 @@ Send feedback with a screenshot from TestFlight. Please leave out health details
 ## Price
 
 The TestFlight beta is free. The planned App Store release is a US$4.99
-upfront purchase with no in-app purchases, so the beta has no unlock or
-purchase flow to test.
+one-time upfront purchase, so the beta has every feature unlocked from the
+start.
