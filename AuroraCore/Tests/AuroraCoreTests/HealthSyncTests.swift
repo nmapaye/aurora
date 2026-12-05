@@ -508,7 +508,7 @@ private func reading(_ state: inout AppState) {
         // Still only "requested": an empty answer proves nothing about access.
         // The status word is visible; why an empty read proves nothing is behind (i).
         #expect(HealthChoice.readCaffeine.requestedNote == "Requested.")
-        #expect(HealthChoice.readCaffeine.requestedInfo?.contains("no records or no read access") == true)
+        #expect(HealthChoice.readCaffeine.requestedInfo?.contains("an empty history or read access turned off") == true)
         #expect(HealthChoice.backgroundUpdates.requestedNote == "On.")
         #expect(HealthChoice.backgroundUpdates.requestedInfo?.contains("decide when, or whether") == true)
         // Writing: the same pattern; the general explanation is behind (i).
