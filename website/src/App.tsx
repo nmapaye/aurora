@@ -13,8 +13,8 @@ const githubUrl = "https://github.com/nmapaye/aurora";
 // with a Turnstile check against bots. Both values below are public by design;
 // the Turnstile secret lives only in the Worker. While either is empty, the site
 // falls back to a plain email link. No trackers or ads.
-export const waitlistEndpoint = "";
-export const turnstileSiteKey = "";
+export const waitlistEndpoint: string = "https://aurora-waitlist.nmapaye-ai-usage.workers.dev/signup";
+export const turnstileSiteKey: string = "0x4AAAAAAGhp2Yx_JI8xG9kl";
 export const waitlistFormEnabled = waitlistEndpoint !== "" && turnstileSiteKey !== "";
 const waitlistEmail = "nmapaye@outlook.com";
 const waitlistBody = [
