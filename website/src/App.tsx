@@ -104,12 +104,12 @@ export default function App() {
         <section id="top" className="hero" aria-labelledby="hero-title">
           <div className="hero-copy">
             <h1 id="hero-title">
-              Understand
+              Every cup,
               <br />
-              your energy.
+              mapped to bedtime.
             </h1>
             <p className="hero-text">
-              Log caffeine and sleep. See what is recorded and what is estimated. Your logs stay on your device.
+              Log a cup. Watch it fade. Know your last call.
             </p>
             <div className="hero-actions">
               <a className="button button-primary" href={waitlistFormEnabled ? "#waitlist" : waitlistMailto}>
@@ -168,9 +168,9 @@ export default function App() {
         >
           <div className="section-heading">
             <h2 id="features-title">
-              Clear evidence.
+              Logged or estimated.
               <br />
-              You stay in control.
+              Always labeled.
             </h2>
           </div>
           <ul className="feature-grid">
@@ -280,9 +280,9 @@ export default function App() {
         >
           <div className="section-heading">
             <h2 id="release-title">
-              In the making.
+              Free beta first.
               <br />
-              Coming soon.
+              Then US$4.99, once.
             </h2>
           </div>
           <div className="release-grid">
@@ -309,7 +309,7 @@ export default function App() {
               </a>
             </article>
             <article className="release-card">
-              <h3>Private by design</h3>
+              <h3>On your device</h3>
               <p>
                 Your records, estimates and AI all stay on your device.
               </p>
