@@ -1,45 +1,81 @@
-# Aurora TestFlight metadata draft
+# Aurora TestFlight metadata (public beta)
 
-Unpublished. No TestFlight invitation exists from this draft.
+Copy-ready text for App Store Connect → TestFlight. The App Store Connect
+record is "Aurora: Energy & Daily Rhythm" (bundle `com.nmapaye.aurora`).
+A public link needs an external testing group, and the first build added to
+that group goes through Beta App Review. Each block below is under its App
+Store Connect limit.
 
-## Beta description
+## Test Information (TestFlight → Test Information)
 
-Aurora is a local-first iPhone and iPad assistant for energy and daily rhythm. Interactive cards support caffeine and sleep recording, evidence review, trends, reaction tests, approved calendar changes, exports, and optional reminders.
+**Beta App Description** (limit 4,000 characters)
 
-## What to test
+Aurora is a private assistant for your energy and daily rhythm on iPhone and iPad. Log caffeine and sleep in a tap, ask how much caffeine is in a drink, see an estimate of your alertness and of the caffeine still in you at bedtime, take a 30-second reaction test, and review the day's commitments from the calendars you choose. Everything stays on your device: there is no account, no server, no analytics and no cloud AI. Aurora gives estimates, not medical advice.
 
-- Manual setup, missing records, sample labels, and separate optional Apple Health sleep/caffeine reads and Aurora-owned caffeine export.
-- Reminders: the cutoff time starts unset and its reminder turns on only after you set one; wake reminders; drink follow-ups, which ask about an hour after yesterday's time with at most one silent notification a day.
-- Caffeine/sleep draft edits, invalid values, duplicate taps, Save, Undo, history corrections, exports, and relaunch snapshots.
-- Full local-data erase and onboarding after relaunch.
-- Offline use and unavailable local models through explicit quick actions.
-- Selected Apple-synced calendars, read-only access, recurrence scope, stale proposals, and partial failures. Never approve a real change you do not intend.
-- Largest text, VoiceOver, Reduce Motion, light/dark, keyboard, Stop, and interrupted processing on real iPhone and iPad.
+**Feedback Email**: a monitored address the owner chooses. The address already
+published on the Aurora Terms page is `nmapaye@outlook.com`.
 
-## Beta review notes
+**Marketing URL** (optional): https://aurora.nmapaye.com
 
-Apple Health is optional, with three separate choices: read sleep, read caffeine, and add caffeine saved in Aurora. Imported records stay read-only; Aurora changes or deletes only caffeine samples it wrote. Records and conversation storage remain on-device and are excluded from Aurora's backup storage. This beta uses Apple Calendar through EventKit, including Google calendars synced by iOS. Direct Google OAuth and Calendar API access are disabled. Calendar changes require a fresh approved preview. No API keys or cloud AI inference are accepted. Model availability does not prevent explicit native logging and review.
+**Privacy Policy URL**: https://aurora.nmapaye.com/privacy.html
 
-Estimates can’t establish the cause of fatigue, and Aurora doesn’t prescribe caffeine doses or sleep schedules. It is not a medical device. Informational only. Doesn’t diagnose, treat, cure or prevent any condition. Check with a doctor before medical decisions.
+## Beta App Review Information (TestFlight → Test Information)
 
-Intelligence is local. On devices where Apple Intelligence is available (iOS 26 or later), Aurora uses Apple's on-device Foundation Models only to understand typed requests; explicit quick actions remain available elsewhere. Dictation requires on-device speech recognition. The local Ollama developer option exists only in Simulator builds and is unavailable in device builds.
+- Contact: the owner's name, phone and email, entered in App Store Connect only, never in this repository.
+- Sign-in required: **No**. Aurora has no account.
+- Review notes (limit 4,000 characters):
 
-No Aurora account or sign-in is needed, and Aurora has no server.
+Aurora needs no account or sign-in, and it has no server. All records, conversation and estimates stay on the device and are excluded from device backups.
 
-To test HealthKit: add a Sleep sample and a Caffeine sample in the Health app. In Aurora settings, open Connections → Apple Health and enable the separate choices to read sleep, read caffeine, and add caffeine saved in Aurora. Imported samples appear as read-only records. Log a caffeine entry in Aurora and inspect its separate Apple Health status before checking Health → Nutrition → Caffeine for Aurora's sample. Denied or revoked access leaves manual entry available; an empty read does not establish whether Health read access was granted.
+Permissions are optional and asked only when a feature needs them:
+- Apple Health (three separate choices in Settings → Connections → Apple Health): read Sleep Analysis, read dietary caffeine, and add caffeine saved in Aurora. Imported samples stay read-only; Aurora changes or removes only caffeine samples it wrote. Denying Health leaves manual logging available.
+- Calendars (EventKit full access): Aurora reads only calendars the person selects and changes an event only after the person approves a fresh preview. It never notifies attendees.
+- Camera: only for Log from Photo. The photo is read on the device with Apple's Vision framework, never uploaded, and discarded after Save or Cancel. The caffeine amount comes from Aurora's bundled database (manufacturer labels and USDA FoodData Central), never from the photo. Choosing an existing photo uses the system photo picker, which needs no permission.
+- Microphone and speech recognition: only while dictating a request, with on-device recognition.
+- Notifications: optional reminders the person turns on.
 
-App Privacy: Data Not Collected. Aurora includes no tracking, analytics or advertising SDK. Health records and conversation are not sent to the developer or an AI provider. CSV export happens only when the person shares a file. Calendar synchronization follows the device's configured account provider, as described above.
+To test HealthKit: in the Health app add a Sleep sample and a Caffeine sample. In Aurora open Settings → Connections → Apple Health and turn on the three choices. The imported samples appear as read-only records. Log a drink in Aurora from the Log tab, then check Health → Nutrition → Caffeine for Aurora's sample.
 
-## Access and gates
+To try Aurora without Health: tap a Quick Add drink on the Log tab, or type "how much caffeine is in a latte" or "I had a cold brew at 9" in the conversation. Load Sample Data on the Summary screen fills the app with labeled synthetic records.
 
-Free TestFlight access; public release defaults to paid upfront. Supply actual reviewer access through App Store Connect only if required, never repository credentials. Distribution signing, physical-device acceptance, independent installation and privacy/support verification remain pending. Direct Google sign-in is deferred from this beta, not a beta setup requirement. See app-store-release-checklist.md.
+Intelligence is local. On devices with Apple Intelligence (iOS 26 or later) Aurora uses Apple's on-device Foundation Models only to understand typed requests; every number comes from Aurora's own code. Quick actions work offline and without Apple Intelligence.
 
-Privacy: https://aurora.nmapaye.com/privacy.html
-Support: https://aurora.nmapaye.com/support.html
+Aurora is a wellness tool for adults, not a medical device. It doesn't diagnose, treat or prevent any condition. Terms: https://aurora.nmapaye.com/terms.html
 
-The canonical pages returned HTTPS 200 on October 28. The served privacy page
-still described direct Google Calendar access, and the support page still asked
-for Health read decisions Aurora cannot observe. Repository corrections require
-an approved website publication and a post-publication content check before beta;
-URL reachability alone does not satisfy that gate. No publication is implied by
-these metadata changes.
+Encryption: the app uses only encryption built into iOS (ITSAppUsesNonExemptEncryption = NO).
+
+## What to Test (per build, limit 4,000 characters)
+
+Thanks for testing Aurora. Please try:
+- Logging: Quick Add a drink on the Log tab and Undo it; type a drink in the conversation and confirm it; edit and delete an entry in history.
+- Caffeine questions: ask "how much caffeine is in a Red Bull" or just "latte caffeine". Answers should appear at once.
+- Log from Photo: photograph a drink or pick a photo, then check the drink and amount it fills in before you save.
+- Sleep: log a night by hand, or turn on Apple Health sleep reading in Settings → Connections.
+- Estimates: the alertness curve, caffeine still in you at bedtime, the Sleep Impact sheet for a drink, and the half-life suggestion in Settings once you have a few days of records.
+- Reminders: set a caffeine cutoff and a wake reminder; Aurora should send no more of its own notifications each day than you allow.
+- Calendar: select a calendar and review the day. Only approve a change you really want made.
+- Reaction test: run the full 30-second test.
+- Accessibility: largest text size, VoiceOver, Reduce Motion, light and dark mode, on iPhone and iPad.
+- Erase: Settings → Erase All Local Data, then relaunch.
+
+Send feedback with a screenshot from TestFlight. Please leave out health details, calendar details and anything else you don't want the developer to see.
+
+## Public testing group setup
+
+1. TestFlight → External Testing → add a group named **Public Beta**.
+2. Add the uploaded build to the group, fill **What to Test**, and submit it for Beta App Review.
+3. After approval, open the group and turn on **Public Link**. Set a tester limit (for example 1,000; the maximum is 10,000).
+4. Later builds of the same version usually reach testers without another full review.
+
+## Encryption and privacy answers
+
+- Export compliance: answered by `INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO` (see export-compliance.md), so App Store Connect shouldn't ask per build.
+- App Privacy label: Data Not Collected. The privacy manifest (`Aurora/PrivacyInfo.xcprivacy`) declares UserDefaults (CA92.1) and system boot time (35F9.1, 8FFB.1, for reaction-test timing); `scripts/verify-privacy-manifest.py` checks it.
+- App Store icon: must have no alpha channel (ITMS-90717). `.github/scripts/verify_app_icon.py` checks it in Release safety, and `scripts/make-icons.mjs` writes it without one.
+- If App Store Connect asks for an age rating before external testing, answer the questionnaire to match the Terms: Aurora is written for adults and has no user-generated content, web browsing or purchases.
+
+## Price
+
+The TestFlight beta is free. The planned App Store release is a US$4.99
+upfront purchase with no in-app purchases, so the beta has no unlock or
+purchase flow to test.
