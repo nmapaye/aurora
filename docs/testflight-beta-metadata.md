@@ -10,7 +10,7 @@ Store Connect limit.
 
 **Beta App Description** (limit 4,000 characters)
 
-Aurora is a private assistant for your energy and daily rhythm on iPhone and iPad. Log caffeine and sleep in a tap, ask how much caffeine is in a drink, see an estimate of your alertness and of the caffeine still in you at bedtime, take a 30-second reaction test, and review the day's commitments from the calendars you choose. Everything stays on your device: open the app and start, with Aurora's estimates and AI running right on your iPhone or iPad. Aurora gives wellness estimates; for medical advice, see your doctor.
+See how much caffeine you'll take to bed. Log a drink in a tap, and Aurora charts it through the day, flags your last call, and keeps every record on your iPhone or iPad. You can also log sleep, ask how much caffeine is in a drink, see an estimate of your alertness, take a 30-second reaction test, and review the day's commitments from the calendars you choose. Aurora's estimates and AI run on the device. Aurora gives wellness estimates; for medical advice, see your doctor.
 
 **Feedback Email**: a monitored address the owner chooses. The address already
 published on the Aurora Terms page is `nmapaye@outlook.com`.
