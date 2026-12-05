@@ -55,10 +55,6 @@ public enum CaffeineLog {
         return doses.reduce(0) { $0 + (($1.timestamp >= start && $1.timestamp < end) ? $1.mg : 0) }
     }
 
-    public static func newDraft(now: Millis) -> CustomDoseDraft {
-        CustomDoseDraft(mg: "80", source: "Drip", timestamp: now, note: "")
-    }
-
     /// `Number(text)` for a typed amount: surrounding whitespace is ignored and
     /// an empty field reads as 0.
     static func parseAmount(_ text: String) -> Double? {
