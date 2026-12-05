@@ -33,12 +33,6 @@ public enum Walkthrough {
         public var isLast: Bool
     }
 
-    public static let startDelayMs: Millis = 300
-    public static let scrollSettleMs: Millis = 350
-    public static let revealSettleMs: Millis = 900
-    public static let reducedMotionSettleMs: Millis = 120
-    public static let topClearance: Double = 24
-
     public static let steps: [Step] = [
         Step(id: "summary-orientation", tab: .summary, progress: "1 of 10", title: "Your day at a glance",
              body: "Estimated alertness and today’s caffeine curve, built from what you record.",

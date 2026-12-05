@@ -3,23 +3,8 @@ import Foundation
 /// First-run setup copy. Never reports Health access as granted: HealthKit
 /// does not reveal read decisions.
 public enum OnboardingCopy {
-    public static let stepCount = 3
     public static let sleepTargetRange: ClosedRange<Double> = 5...10
     public static let sleepTargetStep: Double = 0.5
-    public static let sleepTargetPresets: [Double] = [7, 8, 9]
-    /// Two columns need this much width, and text no larger than this scale.
-    public static let splitLayoutMinWidth: Double = 800
-    public static let splitLayoutMaxFontScale: Double = 1.35
-
-    public enum LayoutMode: Sendable {
-        case stacked
-        case split
-    }
-
-    public static func layoutMode(width: Double, fontScale: Double) -> LayoutMode {
-        width >= splitLayoutMinWidth && fontScale <= splitLayoutMaxFontScale ? .split : .stacked
-    }
-
     public struct StepCopy: Equatable, Sendable {
         public var eyebrow: String
         public var title: String
@@ -64,55 +49,6 @@ public enum OnboardingCopy {
         // A stored target can be any finite number; saturate rather than trap.
         let value = hours.rounded() == hours ? String(saturatingInt(hours)) : String(format: "%.1f", hours)
         return (value, "hours", "\(value) hours")
-    }
-
-    public static func describeSleepSource(_ source: OnboardingSource) -> String {
-        source == .manual ? "Manual logging" : "Apple Health"
-    }
-
-    public static func describeHealthAccess(source: OnboardingSource, permission: HealthPermissionStatus) -> String {
-        if source == .manual { return "Not used" }
-        switch permission {
-        case .granted: return "Requested, read-only"
-        case .denied: return "Request incomplete"
-        case .unsupported: return "Unavailable"
-        case .idle: return "Not requested yet"
-        }
-    }
-
-    public enum StepState: Sendable {
-        case done
-        case current
-        case upcoming
-    }
-
-    public static func stepState(index: Int, step: Int) -> StepState {
-        if index < step { return .done }
-        return index == step ? .current : .upcoming
-    }
-
-    public static func nextAction(
-        source: OnboardingSource,
-        permission: HealthPermissionStatus,
-        importStatus: HealthImportStatus,
-        importedCount: Int
-    ) -> String {
-        if source == .manual { return "Finish setup to log caffeine and sleep manually." }
-        if permission != .granted { return "Connect Health, or finish with manual setup." }
-        switch importStatus {
-        case .succeeded:
-            return importedCount > 0
-                ? "Finish setup, then review imported sleep."
-                : "Finish setup to log sleep manually, or check sleep records and access in Health."
-        case .importing:
-            return "Health access requested. Importing your sleep…"
-        case .partial:
-            return "Finish setup. Aurora imported part of your sleep and continues at the next refresh."
-        case .failed:
-            return "Health access requested. The sleep import needs a retry."
-        case .idle:
-            return "Health access requested. Recent sleep hasn’t been imported yet."
-        }
     }
 }
 
