@@ -28,15 +28,15 @@ published on the Aurora Terms page is `nmapaye@outlook.com`.
 Aurora needs no account or sign-in, and it has no server. All records, conversation and estimates stay on the device and are excluded from device backups.
 
 Permissions are optional and asked only when a feature needs them:
-- Apple Health (three separate choices in Settings → Connections → Apple Health): read Sleep Analysis, read dietary caffeine, and add caffeine saved in Aurora. Imported samples stay read-only; Aurora changes or removes only caffeine samples it wrote. Denying Health leaves manual logging available.
+- Apple Health (three separate choices under the settings button at the top → Connections → Apple Health): read Sleep Analysis, read dietary caffeine, and add caffeine saved in Aurora. Imported samples stay read-only; Aurora changes or removes only caffeine samples it wrote. Denying Health leaves manual logging available.
 - Calendars (EventKit full access): Aurora reads only calendars the person selects and changes an event only after the person approves a fresh preview. It never notifies attendees.
 - Camera: only for Log from Photo. The photo is read on the device with Apple's Vision framework, never uploaded, and discarded after Save or Cancel. The caffeine amount comes from Aurora's bundled database (manufacturer labels and USDA FoodData Central), never from the photo. Choosing an existing photo uses the system photo picker, which needs no permission.
 - Microphone and speech recognition: only while dictating a request, with on-device recognition.
 - Notifications: optional reminders the person turns on.
 
-To test HealthKit: in the Health app add a Sleep sample and a Caffeine sample. In Aurora open Settings → Connections → Apple Health and turn on the three choices. The imported samples appear as read-only records. Log a drink in Aurora from the Log tab, then check Health → Nutrition → Caffeine for Aurora's sample.
+To test HealthKit: in the Health app add a Sleep sample and a Caffeine sample. In Aurora tap the settings button at the top, open Connections → Apple Health and turn on the three choices. The imported samples appear as read-only records. Log a drink in Aurora (the Log caffeine tile, then Save), then check Health → Nutrition → Caffeine for Aurora's sample.
 
-To try Aurora without Health: tap a Quick Add drink on the Log tab, or type "how much caffeine is in a latte" or "I had a cold brew at 9" in the conversation. Load Sample Data on the Summary screen fills the app with labeled synthetic records.
+To try Aurora without Health: tap the Log caffeine tile above the message field, or type "how much caffeine is in a latte" or "I had a cold brew at 9". The records button at the top (clock icon) → Sleep → Load Sample Data fills the app with labeled synthetic records.
 
 Intelligence is local. On devices with Apple Intelligence (iOS 26 or later) Aurora uses Apple's on-device Foundation Models only to understand typed requests; every number comes from Aurora's own code. Quick actions work offline and without Apple Intelligence.
 
@@ -47,16 +47,16 @@ Encryption: the app uses only encryption built into iOS (ITSAppUsesNonExemptEncr
 ## What to Test (per build, limit 4,000 characters)
 
 Thanks for testing Aurora. Please try:
-- Logging: Quick Add a drink on the Log tab and Undo it; type a drink in the conversation and confirm it; edit and delete an entry in history.
+- Logging: tap Log caffeine, pick a drink, Save, then Undo; type a drink in the conversation and confirm it; edit and delete an entry under the records button → Caffeine.
 - Caffeine questions: ask "how much caffeine is in a Red Bull" or just "latte caffeine". Answers should appear at once.
-- Log from Photo: photograph a drink or pick a photo, then check the drink and amount it fills in before you save.
-- Sleep: log a night by hand, or turn on Apple Health sleep reading in Settings → Connections.
-- Estimates: the alertness curve, caffeine still in you at bedtime, the Sleep Impact sheet for a drink, and the half-life suggestion in Settings once you have a few days of records.
+- Log from Photo: tap the camera button by the message field, photograph a drink or pick a photo, then check the drink and amount before you save.
+- Sleep: tap Log sleep, or turn on Apple Health sleep reading under the settings button at the top → Connections.
+- Estimates: "How is my energy?", "Show my energy curve", the Sleep Impact sheet on a drink card, and the half-life suggestion under Records, exports and privacy once you have a few days of records.
 - Reminders: set a caffeine cutoff and a wake reminder; Aurora should send no more of its own notifications each day than you allow.
 - Calendar: select a calendar and review the day. Only approve a change you really want made.
-- Reaction test: run the full 30-second test.
+- Reaction test: tap Reaction test and run the full 30 seconds.
 - Accessibility: largest text size, VoiceOver, Reduce Motion, light and dark mode, on iPhone and iPad.
-- Erase: Settings → Erase All Local Data, then relaunch.
+- Erase: records button → Records, exports and privacy → Erase All Local Data, then relaunch.
 
 Send feedback with a screenshot from TestFlight. Please leave out health details, calendar details and anything else you don't want the developer to see.
 
