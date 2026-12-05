@@ -128,7 +128,8 @@ test("the page defaults to no rating in both cards and an empty labeled input", 
   );
   assert.ok(html.includes("connect to Apple Health."));
   assert.equal((html.match(/role="switch"/g) ?? []).length, 2);
-  assert.equal((html.match(/aria-live="polite"/g) ?? []).length, 1);
+  // One live region for the preview and one for the waitlist form's status.
+  assert.equal((html.match(/aria-live="polite"/g) ?? []).length, 2);
   for (const href of [
     "#features",
     "#preview",
@@ -183,16 +184,20 @@ test("public pages ship without placeholders and link the terms", async () => {
   }
 });
 
-test("waitlist is a plain email link with no tracker", async () => {
+test("waitlist form posts to the Aurora Worker with a bot check and no tracker", async () => {
   const html = renderToStaticMarkup(createElement(App));
-  const links = [...html.matchAll(/href="(mailto:[^"]+)"/g)].map((m) => m[1]);
-  assert.ok(links.length >= 2, "hero and release waitlist buttons");
-  for (const link of links) {
-    assert.ok(link.startsWith("mailto:nmapaye@outlook.com?subject=Aurora%20waitlist"));
-  }
+  const source = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.ok(html.includes('href="#waitlist"'), "hero button goes to the form");
+  assert.ok(html.includes('id="waitlist"'));
   assert.ok(html.includes("Join the waitlist"));
+  assert.match(html, /<form class="waitlist-form">/);
+  assert.match(html, /<input[^>]+type="email"[^>]+required=""/);
   assert.ok(html.includes('href="privacy.html#waitlist"'));
-  assert.ok(!/<form|<iframe|<script/i.test(html));
+  assert.ok(!/<iframe|<script/i.test(html));
+  assert.match(source, /waitlistEndpoint: string = "https:\/\/[^"]+\/signup"/);
+  assert.match(source, /turnstileSiteKey: string = "0x[0-9A-Za-z_-]+"/);
+  assert.ok(source.includes("challenges.cloudflare.com/turnstile/v0/api.js"));
+  assert.ok(source.includes("mailto:${waitlistEmail}") || source.includes("mailto:"), "mailto fallback kept");
   const privacy = await readFile(new URL("../public/privacy.html", import.meta.url), "utf8");
   assert.ok(privacy.includes('id="waitlist"'));
   assert.ok(privacy.includes("no trackers or ads"));
