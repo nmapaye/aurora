@@ -48,7 +48,7 @@ public enum HealthChoice: String, Codable, CaseIterable, Sendable {
         case .readCaffeine:
             "Imports caffeine that other apps and devices saved to Apple Health. Change those entries in the Health app."
         case .writeCaffeine:
-            "Adds caffeine you save in Aurora to Apple Health, and updates or removes only those entries. Entries from other sources are never changed. Erasing Aurora leaves its copies in Apple Health."
+            "Adds caffeine you save in Aurora to Apple Health, and updates or removes only those entries. Entries from other sources stay as they are. Erasing Aurora keeps its copies in Apple Health."
         case .backgroundUpdates:
             "Lets Apple Health wake Aurora when sleep or caffeine you chose to read changes, so imports stay current. When it’s off, Aurora reads Health when you open it and during occasional iOS background refreshes."
         }
@@ -77,11 +77,11 @@ public enum HealthChoice: String, Codable, CaseIterable, Sendable {
     public var requestedInfo: String? {
         switch self {
         case .readSleep, .readCaffeine:
-            "Health doesn’t tell apps what you allowed, so finding nothing can mean no records or no read access."
+            "Health keeps your choices private from apps, so an empty result can mean an empty history or read access turned off."
         case .writeCaffeine:
             // General only: an entry that fails keeps its own visible
             // "Not exported" status (`HealthExportStatus.value`).
-            "If Health doesn’t accept an entry, it stays saved here and is listed as not exported."
+            "Every entry stays saved here, and any entry Health has yet to accept is listed as not exported."
         case .backgroundUpdates:
             "Aurora asks for hourly updates, but iOS and Apple Health decide when, or whether, to wake Aurora."
         }
@@ -269,7 +269,7 @@ public enum HealthExportStatus: Equatable, Sendable {
         case .exported: "Apple Health confirmed Aurora’s copy of this entry."
         case .outdated: "Apple Health keeps the earlier version. Export is off, so it wasn’t updated."
         case .keptInHealth: "Aurora’s earlier copy stays in Apple Health. You can delete it in the Health app."
-        case .removed: "Apple Health removed Aurora’s copy. Other sources were not changed."
+        case .removed: "Apple Health removed Aurora’s copy. Other sources stay as they were."
         case .cancelled: "Export was turned off before this reached Apple Health. Saved on this device."
         case .uncertain: "Export was turned off while Apple Health was handling this entry, so Aurora can’t confirm the result. Check the Health app. Saved on this device."
         }
