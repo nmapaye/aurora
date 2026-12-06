@@ -11,8 +11,16 @@ final class AuroraUITests: XCTestCase {
     /// Skips the story and the optional setup questions without requesting
     /// Health or calendar access, then finishes.
     private func finishSetup() {
-        tapWhenReady(app.buttons["onboarding-skip-story"], timeout: 15)
+        let skipStory = app.buttons["onboarding-skip-story"]
+        tapWhenReady(skipStory, timeout: 15)
         let skipAll = app.buttons["setup-skip-all"]
+        // CI's iPad (run 47701184407) dropped this tap, so Skip to the end
+        // never appeared. The story's Skip only shows on the story, so a
+        // second tap can't skip anything else.
+        if !skipAll.waitForExistence(timeout: 5), skipStory.exists {
+            attachScreenshot("First Skip story tap was ignored")
+            tapWhenReady(skipStory)
+        }
         tapWhenReady(skipAll)
         let finish = app.buttons["setup-finish"]
         // CI's iPhone once ignored this tap at the button's centre, leaving
@@ -40,9 +48,14 @@ final class AuroraUITests: XCTestCase {
     /// 15 s by default: on capacity-starved CI Macs (Dec 2026) a ready control
     /// took longer than 5 s to report hittable. A ready control still taps at once.
     private func tapWhenReady(_ element: XCUIElement, timeout: TimeInterval = 15) {
-        XCTAssertTrue(element.waitForExistence(timeout: timeout))
+        XCTAssertTrue(element.waitForExistence(timeout: timeout), "\(element.identifier) did not appear within \(Int(timeout)) s")
         let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: timeout), .completed)
+        if XCTWaiter.wait(for: [hittable], timeout: timeout) != .completed {
+            // One line, so CI's log shows what was in the way.
+            let systemAlerts = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count
+            XCTFail("\(element.identifier) not hittable within \(Int(timeout)) s; frame \(element.frame), app alerts \(app.alerts.count), system alerts \(systemAlerts)")
+            return
+        }
         element.tap()
     }
     /// Taps a field and types once it really has keyboard focus. On a large
