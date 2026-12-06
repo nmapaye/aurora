@@ -689,6 +689,7 @@ final class AuroraUITests: XCTestCase {
         // recording shows the caret and keyboard while AX briefly reports
         // an infinite, empty frame for the entire window. Do not ask AX to
         // hit-test that frame, or re-tap a field that already owns focus.
+        let appWindow = app.windows.firstMatch
         let readyForFocus = NSPredicate { _, _ in
             if focusedInput.exists { return true }
             // Resolve existence and geometry together. Separate `exists`
@@ -701,7 +702,7 @@ final class AuroraUITests: XCTestCase {
             // when the field's centre is outside the window, as it is for a
             // moment while the keyboard moves the composer (CI, Dec 2026).
             // Treat that as not ready yet and check again.
-            guard let window = try? app.windows.firstMatch.snapshot(),
+            guard let window = try? appWindow.snapshot(),
                   window.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
             return input.isHittable
         }
