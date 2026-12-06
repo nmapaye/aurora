@@ -13,17 +13,20 @@ const githubUrl = "https://github.com/nmapaye/aurora";
 // with a Turnstile check against bots. Both values below are public by design;
 // the Turnstile secret lives only in the Worker. While either is empty, the site
 // falls back to a plain email link. No trackers or ads.
-export const waitlistEndpoint = "";
-export const turnstileSiteKey = "";
-export const waitlistFormEnabled = waitlistEndpoint !== "" && turnstileSiteKey !== "";
+export const waitlistEndpoint = import.meta.env.VITE_AURORA_WAITLIST_ENDPOINT?.trim() ?? "";
+export const turnstileSiteKey = import.meta.env.VITE_AURORA_TURNSTILE_SITE_KEY?.trim() ?? "";
+function configuredWaitlistEndpoint(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.pathname === "/signup"
+      && !url.username && !url.password && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
+}
+export const waitlistFormEnabled = configuredWaitlistEndpoint(waitlistEndpoint) && turnstileSiteKey !== "";
 const waitlistEmail = "nmapaye@outlook.com";
-const waitlistBody = [
-  "Please add me to the Aurora waitlist.",
-  "",
-  "Device (iPhone / iPad / both):",
-  "",
-  "Please keep this email to your name and device.",
-].join("\r\n");
+const waitlistBody = "Please add this email address to the Aurora waitlist for beta and launch updates. No other information is needed.";
 export const waitlistMailto = `mailto:${waitlistEmail}?subject=${encodeURIComponent(
   "Aurora waitlist",
 )}&body=${encodeURIComponent(waitlistBody)}`;
@@ -112,7 +115,7 @@ export default function App() {
               Log a cup. Watch it fade. Know your last call.
             </p>
             <div className="hero-actions">
-              <a className="button button-primary" href={waitlistFormEnabled ? "#waitlist" : waitlistMailto}>
+              <a className="button button-primary" href="#waitlist">
                 Join the waitlist <Arrow />
               </a>
               <a className="button button-secondary" href="#preview">
@@ -301,7 +304,7 @@ export default function App() {
                 <WaitlistForm />
               ) : (
                 <a className="button button-primary" href={waitlistMailto}>
-                  Join the waitlist <Arrow />
+                  Email to join <Arrow />
                 </a>
               )}
               <a className="text-link" href="privacy.html#waitlist">
@@ -522,6 +525,7 @@ function WaitlistForm() {
       setMessage("Please finish the quick check above the button first.");
       return;
     }
+    if (state === "sending") return;
     setState("sending");
     setMessage("");
     try {
@@ -532,8 +536,9 @@ function WaitlistForm() {
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (res.ok && data.ok) {
+        setEmail("");
         setState("done");
-        setMessage("You're on the list. I'll email you when the beta opens.");
+        setMessage("You're on the list. I'll email you when the beta or App Store release is ready.");
         return;
       }
       setState("error");
@@ -547,7 +552,7 @@ function WaitlistForm() {
       setMessage("Please try again, or email me to join.");
     } finally {
       setToken("");
-      if (widgetId.current) window.turnstile?.reset(widgetId.current);
+      if (widgetId.current && widgetRef.current) window.turnstile?.reset(widgetId.current);
     }
   }
 
@@ -570,6 +575,7 @@ function WaitlistForm() {
         type="email"
         name="email"
         autoComplete="email"
+        aria-describedby={`${inputId}-privacy`}
         inputMode="email"
         maxLength={254}
         required
@@ -577,6 +583,9 @@ function WaitlistForm() {
         onChange={(e) => setEmail(e.target.value)}
         placeholder="you@example.com"
       />
+      <p id={`${inputId}-privacy`}>
+        Join to receive beta and launch updates about Aurora only. You can ask to be removed anytime.
+      </p>
       <div className="waitlist-check" ref={widgetRef} />
       <button className="button button-primary" type="submit" disabled={state === "sending"}>
         {state === "sending" ? "Joining…" : "Join the waitlist"} <Arrow />
