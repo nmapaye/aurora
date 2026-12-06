@@ -13,7 +13,8 @@ The signup endpoint behind the waitlist form on aurora.nmapaye.com.
 1. D1: create a database named `aurora-waitlist` and run `schema.sql` in its console.
 2. Turnstile: add a widget for the hostname `aurora.nmapaye.com` (Managed mode). Keep the site key and the secret key.
 3. Worker: create a Worker named `aurora-waitlist` with `src/index.js`, bind the D1 database as `DB`, and add the secret `TURNSTILE_SECRET`.
-4. Site: set `waitlistEndpoint` (the Worker URL + `/signup`) and `turnstileSiteKey` in `website/src/App.tsx`, then publish the site.
+4. Site: set the Vite build variables `VITE_AURORA_WAITLIST_ENDPOINT` (HTTPS Worker URL + `/signup`) and `VITE_AURORA_TURNSTILE_SITE_KEY` (public widget key), then build and publish the site. Leave both blank to preserve an email-only fallback. Never place `TURNSTILE_SECRET` in a Vite variable, the frontend, or source control.
+5. Before promoting the page, confirm the Cloudflare account is still on Workers Free. Keep staging inputs synthetic, use a separate staging database, and never paste addresses or the Turnstile secret into deployment logs or QA artifacts. Run `node --test waitlist-worker/tests/*.test.mjs` locally from the repository root.
 
 ## Deleting data
 
