@@ -92,12 +92,8 @@ enum Palette {
     static let statusErrorText = Color(light: 0x9E3B2A, dark: 0xF0A594)
 
     static let caffeineAccent = Color(light: 0x9A5B2E, dark: 0xD9A26E)
-    static let activeCaffeineAccent = Color(light: 0x5E7A3E, dark: 0xA9C48A)
     static let sleepAccent = Color(light: 0x4A5590, dark: 0xA3ADE6)
     static let vigilanceAccent = Color(light: Brand.sea600, dark: Brand.sea300)
-    static let cutoffAccent = Color(light: 0x7D4F80, dark: 0xCDA3D0)
-    static let healthAccent = Color(light: 0xA8434F, dark: 0xE8939E)
-    static let napAccent = Color(light: 0x3F7690, dark: 0x93C3DA)
 }
 
 enum Metrics {

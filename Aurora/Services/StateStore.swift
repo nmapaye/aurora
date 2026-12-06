@@ -198,14 +198,4 @@ struct LegacyImport {
         guard let state = try? LegacyState.decode(raw, now: now) else { return .unreadable }
         return .imported(state)
     }
-
-    /// Removes the old store, including the backup keys the React Native
-    /// build kept beside its state. Ordinary migration never calls this; it
-    /// runs only for Delete All Data, after the person confirms.
-    func purge() throws {
-        let manager = FileManager.default
-        if manager.fileExists(atPath: mmkvDirectory.path) {
-            try manager.removeItem(at: mmkvDirectory)
-        }
-    }
 }

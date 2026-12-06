@@ -247,12 +247,6 @@ final class AppModel {
         await healthExportDispatch?.value
     }
 
-    /// Await the background-delivery reconciliation an erase or Delete All
-    /// Records started.
-    func waitForHealthReconciliation() async {
-        await healthSync.waitForReconciliation()
-    }
-
     func healthStatus(forDoseID id: String) -> HealthExportStatus {
         HealthExportStatus.of(doseID: id, state: state)
     }
@@ -618,10 +612,6 @@ final class AppModel {
 
     // MARK: Onboarding and walkthrough
 
-    func setSleepTarget(_ hours: Double) {
-        update { $0.prefs.targetSleep = hours }
-    }
-
     /// Leaving the first-run story: records the Terms and Privacy
     /// acknowledgement and the first setup question as one change.
     @discardableResult
@@ -667,34 +657,6 @@ final class AppModel {
             if withSampleData { Self.applySampleData(to: &$0, now: now, clock: clock) }
             $0.completeOnboarding(now: now)
         }
-    }
-
-    func chooseSleepSource(_ source: OnboardingSource) {
-        update {
-            $0.onboarding.source = source
-            $0.onboarding.permissionStatus = source == .manual ? .unsupported : .idle
-            if source == .manual { $0.healthChoices.readSleep = false }
-        }
-    }
-
-    /// First-run Health request: read access, then a 14-day import. The
-    /// chosen source stays as picked whatever the outcome.
-    func requestHealthForOnboarding() async {
-        guard health.isAvailable else {
-            update { $0.onboarding.permissionStatus = .unsupported }
-            return
-        }
-        do {
-            try await health.requestAuthorization(read: [.sleepAnalysis], write: [])
-        } catch {
-            update { $0.onboarding.permissionStatus = .denied }
-            return
-        }
-        update {
-            $0.onboarding.permissionStatus = .granted
-            $0.healthChoices.readSleep = true
-        }
-        await importHealth(days: HealthImport.onboardingImportDays, failurePrefix: "Health import failed.")
     }
 
     /// False when it couldn't be saved: onboarding stays incomplete and

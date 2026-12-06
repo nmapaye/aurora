@@ -154,74 +154,6 @@ public enum Summary {
         )
     }
 
-    /// Index of the value closest to `x`; `xs` must be ascending.
-    public static func nearestIndex(_ xs: [Double], to x: Double) -> Int {
-        guard !xs.isEmpty else { return -1 }
-        var lo = 0
-        var hi = xs.count - 1
-        while hi - lo > 1 {
-            let mid = (lo + hi) >> 1
-            if xs[mid] <= x { lo = mid } else { hi = mid }
-        }
-        return abs(xs[hi] - x) < abs(xs[lo] - x) ? hi : lo
-    }
-
-    /// Latest point at or before `now`, the default inspected point.
-    public static func nowIndex(_ series: [CaffeinePoint], now: Millis) -> Int {
-        var index = 0
-        for (i, point) in series.enumerated() where point.t <= now {
-            index = i
-        }
-        return index
-    }
-
-    public struct CaffeineInspection: Equatable, Sendable {
-        public var t: Millis
-        public var isNow: Bool
-        public var isFuture: Bool
-        /// From the half-life model.
-        public var activeMg: Double
-        /// Only doses logged today, up to `t`.
-        public var loggedMg: Double
-        public var loggedCount: Int
-        public var alertness: AlertnessEstimate
-    }
-
-    public static func inspect(
-        point: CaffeinePoint,
-        doses: [Dose],
-        sleeps: [SleepSession],
-        inputs: EstimateInputs,
-        dayStart: Millis,
-        now: Millis
-    ) -> CaffeineInspection {
-        let logged = doses.filter { $0.timestamp >= dayStart && $0.timestamp <= point.t && $0.timestamp <= now }
-        return CaffeineInspection(
-            t: point.t,
-            isNow: point.t == now,
-            isFuture: point.t > now,
-            activeMg: point.mg,
-            loggedMg: logged.reduce(0) { $0 + $1.mg },
-            loggedCount: logged.count,
-            alertness: estimateAlertness(at: point.t, doses: doses, sleeps: sleeps, inputs: inputs)
-        )
-    }
-
-    public static func describe(_ inspection: CaffeineInspection, formatTime: (Millis) -> String) -> String {
-        let time = inspection.isNow ? "Now, \(formatTime(inspection.t))" : formatTime(inspection.t)
-        let active = "\(inspection.isFuture ? "projected" : "modeled") active caffeine \(jsRoundInt(inspection.activeMg)) milligrams"
-        let logged = inspection.loggedCount == 0
-            ? "no doses logged today by then"
-            : "\(jsRoundInt(inspection.loggedMg)) milligrams logged today by then in \(inspection.loggedCount) \(inspection.loggedCount == 1 ? "dose" : "doses")"
-        let alertness: String
-        if case .estimated(let score, _, _) = inspection.alertness {
-            alertness = "\(inspection.isFuture ? "projected" : "estimated") alertness \(score)"
-        } else {
-            alertness = "alertness needs recent main sleep"
-        }
-        return "\(time): \(active), \(logged), \(alertness)."
-    }
-
     /// Whether today's curve has anything to show: a dose logged today, or
     /// modeled carryover that rounds to at least 1 mg somewhere in the day.
     public static func hasCaffeineSignal(series: [CaffeinePoint], doses: [Dose], dayStart: Millis, dayEnd: Millis) -> Bool {
@@ -229,14 +161,7 @@ public enum Summary {
             series.contains { jsRound($0.mg) >= 1 }
     }
 
-    public static let noCaffeineTitle = "No caffeine logged today"
     public static let noCaffeineBody = "Today’s active-caffeine curve appears once you log a dose."
-
-    public static func describeNoCaffeineNote(cutoffText: String?) -> String {
-        let base = "Caffeine today. \(noCaffeineTitle), and none is carried over from earlier. \(noCaffeineBody)"
-        guard let cutoffText, !cutoffText.isEmpty else { return base }
-        return "\(base) \(cutoffText)"
-    }
 
     public static func describeCaffeineDay(
         series: [CaffeinePoint],

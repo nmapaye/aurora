@@ -33,7 +33,6 @@ final class AssistantModel {
     @ObservationIgnored var cutoffZone: () -> TimeZone = { TimeZone(identifier: TimeZone.autoupdatingCurrent.identifier) ?? .current }
     @ObservationIgnored var scheduleCutoffReminder: (@MainActor (CutoffScenario.ReminderContent) async -> ReminderService.ScenarioOutcome)?
     var activeCards: Set<UUID> = []
-    var savedDose: Dose?
     var showSleepEntry = false
     var showCalendarSettings = false
     var showAssistantSettings = false
@@ -238,7 +237,7 @@ final class AssistantModel {
         conversation = cleared; pendingDraft = nil; pendingSleep = nil; pendingCheckIn = nil
         localDrinkReview.cancel()
         closeCutoff()
-        pendingMessageID = nil; activeCards = []; savedDose = nil; caffeineAtTimeID = nil
+        pendingMessageID = nil; activeCards = []; caffeineAtTimeID = nil
         releaseWarmResources()
         if let app { appendCard(AssistantCards.make(.welcome, state: app.state, now: app.now, clock: app.clock, text: app.text)) }
         do { try store?.removeMigrationSource() }
@@ -251,7 +250,7 @@ final class AssistantModel {
         conversation = ConversationState(); pendingDrinkQuestion = nil; pendingDraft = nil; pendingSleep = nil; pendingCheckIn = nil
         localDrinkReview.cancel()
         closeCutoff()
-        pendingMessageID = nil; activeCards = []; savedDose = nil; historySheet = nil; caffeineAtTimeID = nil
+        pendingMessageID = nil; activeCards = []; historySheet = nil; caffeineAtTimeID = nil
         showSleepEntry = false; showCalendarSettings = false; showAssistantSettings = false; clearCardFocus()
         releaseWarmResources(); calendars.resetAfterErase()
         failure = nil
@@ -795,7 +794,6 @@ final class AssistantModel {
             if kind == "caffeine", let health = healthMetric(doseID: id, app: app) { $0.metrics.append(health) }
         }
         if kind == "caffeine" { followHealth(doseID: id, messageID: message.id, app: app) }
-        savedDose = nil
     }
     // MARK: Energy check-ins
 
@@ -880,7 +878,7 @@ final class AssistantModel {
         failure = nil
         closeDraftCard(.saved)
         localDrinkReview.didPersist()
-        savedDose = dose; pendingDraft = nil; pendingMessageID = nil; typedEntry = nil
+        pendingDraft = nil; pendingMessageID = nil; typedEntry = nil
         // The card's Saved badge gives the success haptic.
         receipt(recordID: dose.id, kind: "caffeine", app: app, title: "Caffeine saved")
     }
@@ -893,7 +891,6 @@ final class AssistantModel {
         if let message = CaffeineLog.validate(draft, now: app.now).message { return message }
         guard let dose = addDose(draft, app: app) else { return app.mutationFailure ?? "The drink wasn’t saved. Try again." }
         failure = nil
-        savedDose = dose
         receipt(recordID: dose.id, kind: "caffeine", app: app, title: "Caffeine saved")
         return nil
     }
@@ -910,12 +907,6 @@ final class AssistantModel {
         failure = nil
         receipt(recordID: id, kind: "caffeine", app: app, title: "Caffeine updated")
         return nil
-    }
-    func undoDose(app: AppModel) {
-        guard let dose = savedDose, app.state.doses.contains(dose) else { savedDose = nil; return }
-        app.undo(dose)
-        guard app.mutationFailure == nil else { failure = app.mutationFailure; return }
-        savedDose = nil; appendRemoval("Removed that caffeine entry.", doseID: dose.id, app: app)
     }
     // MARK: Drink follow-ups
 
