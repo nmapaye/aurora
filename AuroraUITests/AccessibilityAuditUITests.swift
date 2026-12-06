@@ -220,7 +220,8 @@ final class AccessibilityAuditUITests: XCTestCase {
         report.lifetime = .keepAlways
         add(report)
         XCTAssertLessThanOrEqual(timedOut, 3, "\(timedOut) screens never finished their audit")
-        XCTAssertTrue(unique.isEmpty, "\(unique.count) accessibility issues:\n" + unique.joined(separator: "\n"))
+        // One line: CI logs and annotations keep only an error's first line.
+        XCTAssertTrue(unique.isEmpty, "\(unique.count) accessibility issues: " + unique.joined(separator: " | "))
     }
 
     private static func name(_ type: XCUIAccessibilityAuditType) -> String {
@@ -251,7 +252,10 @@ final class AccessibilityAuditUITests: XCTestCase {
         let complete = NSPredicate(format: "value == %@", text)
         for _ in 0..<3 {
             composer.tap()
-            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: composer)], timeout: 3)
+            // typeText without focus fails the whole audit ("Neither element
+            // nor any descendant has keyboard focus", CI Dec 2026). Tap again
+            // instead of typing into a field that doesn't own the keyboard.
+            guard XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: composer)], timeout: 5) == .completed else { continue }
             if let partial = composer.value as? String, !partial.isEmpty, partial != text {
                 composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: partial.count))
             }

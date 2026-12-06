@@ -37,7 +37,9 @@ final class AuroraUITests: XCTestCase {
         capture.lifetime = .keepAlways
         add(capture)
     }
-    private func tapWhenReady(_ element: XCUIElement, timeout: TimeInterval = 5) {
+    /// 15 s by default: on capacity-starved CI Macs (Dec 2026) a ready control
+    /// took longer than 5 s to report hittable. A ready control still taps at once.
+    private func tapWhenReady(_ element: XCUIElement, timeout: TimeInterval = 15) {
         XCTAssertTrue(element.waitForExistence(timeout: timeout))
         let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: timeout), .completed)
@@ -58,10 +60,13 @@ final class AuroraUITests: XCTestCase {
                 forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)),
                 withVelocity: .slow, thenHoldForDuration: 0.05)
         }
-        for _ in 0..<3 {
+        var ownsFocus = false
+        for _ in 0..<4 where !ownsFocus {
             field.tap()
-            if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: field)], timeout: 2) == .completed { break }
+            ownsFocus = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: field)], timeout: 5) == .completed
         }
+        // Typing into a field without focus throws away the reason; say which field.
+        XCTAssertTrue(ownsFocus, "\(field.identifier) never took keyboard focus")
         field.typeText(text)
     }
     private func tapQuick(_ label: String) {
@@ -692,6 +697,12 @@ final class AuroraUITests: XCTestCase {
             guard let snapshot = try? input.snapshot() else { return false }
             let frame = snapshot.frame
             guard frame.minX.isFinite, frame.minY.isFinite, !frame.isEmpty else { return false }
+            // isHittable fails the test outright ("Activation point invalid")
+            // when the field's centre is outside the window, as it is for a
+            // moment while the keyboard moves the composer (CI, Dec 2026).
+            // Treat that as not ready yet and check again.
+            guard let window = try? app.windows.firstMatch.snapshot(),
+                  window.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
             return input.isHittable
         }
         var ownsFocus = false
