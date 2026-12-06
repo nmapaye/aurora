@@ -168,31 +168,48 @@ struct ChartLegend: View {
         var id: String { title }
     }
 
+    enum Prominence { case standard, emphasized }
+
     let items: [Item]
+    var prominence: Prominence = .standard
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         // Eager, not a LazyVGrid: a lazy grid kept its titles as separate
         // accessibility elements whatever was applied to the grid.
-        let columns = typeSize.isAccessibilitySize ? 1 : 2
+        Group {
+            if prominence == .standard {
+                grid(columns: typeSize.isAccessibilitySize ? 1 : 2)
+            } else if typeSize.isAccessibilitySize {
+                grid(columns: 1)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    grid(columns: 2).fixedSize(horizontal: true, vertical: false)
+                    grid(columns: 1)
+                }
+            }
+        }
+        .font(prominence == .emphasized ? .footnote : .caption)
+        .foregroundStyle(prominence == .emphasized ? Palette.textPrimary : Palette.textSecondary)
+        // Each chart is one accessible element with its label and value.
+        .accessibilityHidden(true)
+    }
+
+    private func grid(columns: Int) -> some View {
         let rows = stride(from: 0, to: items.count, by: columns).map { Array(items[$0..<min($0 + columns, items.count)]) }
-        Grid(alignment: .leading, horizontalSpacing: Metrics.md, verticalSpacing: Metrics.xs) {
+        return Grid(alignment: .leading, horizontalSpacing: Metrics.md, verticalSpacing: Metrics.xs) {
             ForEach(rows.indices, id: \.self) { row in
                 GridRow {
                     ForEach(rows[row]) { item in
                         HStack(spacing: Metrics.xs) {
                             item.swatch.frame(width: 18, height: 12)
                             Text(item.title)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
             }
         }
-        .font(.caption).foregroundStyle(Palette.textSecondary)
-        // A key to shapes and colors. Each chart is one element whose label
-        // and value say what it shows, so the key isn't read; combined, the
-        // lazy grid still left each short title as its own tiny element.
-        .accessibilityHidden(true)
     }
 }
 
