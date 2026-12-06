@@ -8,6 +8,7 @@ const ALLOWED_ORIGIN = "https://aurora.nmapaye.com";
 const ALLOWED_HOSTNAME = "aurora.nmapaye.com";
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/;
 const MAX_BODY_BYTES = 4096;
+const TURNSTILE_ACTION = "waitlist";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -40,7 +41,7 @@ async function verifyTurnstile(token, secret, ip) {
       body: form,
     });
     const data = await res.json();
-    return data.success === true && (!data.hostname || data.hostname === ALLOWED_HOSTNAME);
+    return data.success === true && data.hostname === ALLOWED_HOSTNAME && data.action === TURNSTILE_ACTION;
   } catch {
     return false;
   }
@@ -64,8 +65,12 @@ export default {
       return reply(415, { ok: false, error: "unsupported_type" });
     }
 
+    const sizeHeader = request.headers.get("Content-Length");
+    if (sizeHeader !== null && Number(sizeHeader) > MAX_BODY_BYTES) {
+      return reply(413, { ok: false, error: "too_large" });
+    }
     const raw = await request.text();
-    if (raw.length > MAX_BODY_BYTES) {
+    if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) {
       return reply(413, { ok: false, error: "too_large" });
     }
     let body;
@@ -92,11 +97,16 @@ export default {
       return reply(403, { ok: false, error: "check_failed" });
     }
 
-    await env.DB.prepare(
-      "INSERT INTO signups (email, created_at) VALUES (?1, ?2) ON CONFLICT(email) DO NOTHING",
-    )
-      .bind(email, new Date().toISOString())
-      .run();
+    try {
+      await env.DB.prepare(
+        "INSERT INTO signups (email, created_at) VALUES (?1, ?2) ON CONFLICT(email) DO NOTHING",
+      )
+        .bind(email, new Date().toISOString())
+        .run();
+    } catch {
+      // A storage failure (including a Free-plan limit) must never look like a signup.
+      return reply(503, { ok: false, error: "unavailable" });
+    }
 
     return reply(200, { ok: true });
   },
