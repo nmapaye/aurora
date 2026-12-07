@@ -169,6 +169,18 @@ final class UIReviewCaptureUITests: XCTestCase {
                 if picker.exists, picker.buttons["Alertness"].exists {
                     picker.buttons["Alertness"].tap()
                     settle(); capture("timeline · alertness mode")
+                    if picker.buttons["Caffeine"].exists { picker.buttons["Caffeine"].tap() }
+                }
+                let drinkChip = app.buttons["timeline-drink-0"]
+                for _ in 0..<4 where !drinkChip.isHittable { app.swipeUp() }
+                if drinkChip.exists, drinkChip.isHittable {
+                    drinkChip.tap(); settle(); capture("timeline · selected single drink")
+                    if app.buttons["timeline-clear-drink-selection"].exists { app.buttons["timeline-clear-drink-selection"].tap() }
+                }
+                let modelDisclosure = app.buttons["Model details"]
+                for _ in 0..<4 where !modelDisclosure.isHittable { app.swipeUp() }
+                if modelDisclosure.exists, modelDisclosure.isHittable {
+                    modelDisclosure.tap(); settle(); capture("timeline · model details disclosure")
                 }
             }
 
@@ -202,6 +214,21 @@ final class UIReviewCaptureUITests: XCTestCase {
                 if app.navigationBars["Log from Photo"].waitForExistence(timeout: 6) {
                     settle(); capture("photo review · red bull ambiguous")
                     app.buttons["photo-log-cancel"].tap()
+                }
+            }
+        }
+        app.terminate()
+
+        launch(["-AuroraDesignGallery", "-AuroraGalleryExperience", "energyProjection", "-AuroraGalleryEnergyVariant", "noSleepFreshDrink"] + extra)
+        if app.navigationBars["Aurora Design Gallery"].waitForExistence(timeout: 15) {
+            let curve = app.otherElements["assistant-energy-curve"]
+            if curve.waitForExistence(timeout: 8) {
+                for _ in 0..<6 where curve.frame.minY > app.windows.firstMatch.frame.height * 0.45 { app.swipeUp() }
+                settle(); capture("timeline · no sleep fresh drink")
+                let picker = app.segmentedControls["timeline-mode-picker"]
+                if picker.exists, picker.buttons["Alertness"].exists {
+                    picker.buttons["Alertness"].tap()
+                    settle(); capture("timeline · no sleep alertness inline")
                 }
             }
         }

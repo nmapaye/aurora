@@ -151,4 +151,69 @@ import Testing
         #expect(afterTimeline.bedtimeEstimate == beforeTimeline.bedtimeEstimate)
         #expect(afterTimeline.points == beforeTimeline.points)
     }
+
+    @Test func noSleepFreshDrinkShowsUsefulCaffeineProjectionWithoutDominantNoScore() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("aurora-fresh-drink-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = makeApp(root: root)
+        app.tick()
+
+        _ = app.addCustomDose(.init(mg: "95", source: "Drip", timestamp: app.now, note: "Fresh"))
+        app.setPrefs { $0.plannedBedtimeMinute = nil }
+
+        let card = AssistantCards.make(.energyProjection, state: app.state, now: app.now, clock: app.clock, text: app.text)
+        let timeline = try #require(card.energy?.caffeineTimeline)
+        let projection = try #require(card.energy?.projection)
+
+        #expect(timeline.drinkMarkers.count == 1)
+        #expect(timeline.drinkMarkers.first?.at == app.now)
+        #expect(timeline.bedtimeResolution == .unset)
+        #expect(timeline.bedtimeEstimate == nil)
+        let projected = timeline.points.filter { $0.kind == .projected }
+        #expect(!projected.isEmpty && projected.first!.estimatedMg > projected.last!.estimatedMg)
+        #expect(projection.points.allSatisfy { $0.modeledScore == nil && $0.continuousScore == nil && $0.plotScore == nil })
+    }
+
+    @Test func perDrinkSelectionCurveIsFullPrecisionAndSeparateFromAggregate() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("aurora-per-drink-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = makeApp(root: root)
+        app.tick()
+
+        let first = app.addCustomDose(.init(mg: "95", source: "Drip", timestamp: app.now - 3 * hourMs, note: "1"))
+        let second = app.addCustomDose(.init(mg: "80", source: "Red Bull", timestamp: app.now - hourMs, note: "2"))
+        app.setPrefs { $0.plannedBedtimeMinute = 23 * 60 }
+
+        let card = AssistantCards.make(.energyProjection, state: app.state, now: app.now, clock: app.clock, text: app.text)
+        let timeline = try #require(card.energy?.caffeineTimeline)
+        let singleCurve = try #require(timeline.drinkCurve(for: second.id))
+        let totalAtBed = try #require(timeline.bedtimeEstimate?.estimatedMg)
+        let singleAtBed = try #require(singleCurve.milestones.remainingAtBedtimeMg)
+        #expect(first.id != second.id)
+        #expect(singleAtBed < totalAtBed)
+        #expect(singleCurve.milestones.peakAt == nil)
+    }
+
+    @Test func fractionalContinuousPlotScoreAndOldSnapshotCompatibility() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("aurora-continuous-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = makeApp(root: root)
+        app.tick()
+
+        app.addManualSleep(.init(start: app.now - 10 * hourMs, end: app.now - 3 * hourMs, note: "Sleep"))
+        _ = app.addCustomDose(.init(mg: "140", source: "Coffee", timestamp: app.now - 90 * minuteMs, note: "Coffee"))
+
+        let card = AssistantCards.make(.energyProjection, state: app.state, now: app.now, clock: app.clock, text: app.text)
+        let projection = try #require(card.energy?.projection)
+        let scored = projection.points.filter { $0.modeledScore != nil }
+        #expect(scored.contains { abs(($0.continuousScore ?? 0) - Double($0.modeledScore ?? 0)) > 1e-4 })
+        #expect(scored.allSatisfy { pt in
+            guard let continuous = pt.continuousScore, let rounded = pt.modeledScore else { return false }
+            return jsRoundInt(continuous) == rounded
+        })
+
+        let oldPointJSON = #"{"t":1700000000000,"kind":"modeledPast","modeledScore":71,"includesSample":false}"#
+        let decodedOld = try JSONDecoder().decode(EnergyProjection.Point.self, from: Data(oldPointJSON.utf8))
+        #expect(decodedOld.continuousScore == nil && decodedOld.plotScore == 71.0)
+    }
 }

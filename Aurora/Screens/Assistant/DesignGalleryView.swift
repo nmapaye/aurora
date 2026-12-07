@@ -53,10 +53,11 @@ struct DesignGalleryView: View {
     /// Synthetic energy states. Populated and stale use made-up manual
     /// records; sample uses Sample Data; nothing reads personal records.
     enum EnergyVariant: String, CaseIterable {
-        case populated, missing, sample, stale, failure, modelUnavailable
+        case populated, noSleepFreshDrink, missing, sample, stale, failure, modelUnavailable
         var title: String {
             switch self {
             case .populated: "Populated"
+            case .noSleepFreshDrink: "Fresh drink · no sleep"
             case .missing: "Missing records"
             case .sample: "Sample Data"
             case .stale: "Earlier snapshot"
@@ -94,6 +95,9 @@ struct DesignGalleryView: View {
         }
         if let raw = defaults.string(forKey: "AuroraGalleryCutoff"), let fixture = CutoffFixture(rawValue: raw) {
             _cutoffFixture = State(initialValue: fixture)
+        }
+        if let raw = defaults.string(forKey: "AuroraGalleryEnergyVariant"), let variant = EnergyVariant(rawValue: raw) {
+            _energyVariant = State(initialValue: variant)
         }
     }
 
@@ -330,9 +334,11 @@ struct DesignGalleryView: View {
 extension DesignGalleryView {
     @MainActor private func showEnergy() async {
         fixtureApp.deleteAllData()
+        fixtureApp.setPrefs { $0.plannedBedtimeMinute = nil }
         switch energyVariant {
         case .sample: fixtureApp.loadSampleData()
         case .missing, .modelUnavailable: break
+        case .noSleepFreshDrink: seedNoSleepFreshDrink()
         case .populated, .stale, .failure: seedSyntheticEnergyRecords()
         }
         fixtureApp.tick()
@@ -351,11 +357,16 @@ extension DesignGalleryView {
             fixtureAssistant.failure = IntelligenceFailure.unavailable.errorDescription
             let card = AssistantCards.make(.clarification, state: fixtureApp.state, now: now, clock: fixtureApp.clock, text: fixtureApp.text)
             fixtureAssistant.conversation.messages.append(.init(text: card.summary, card: card))
-        case .populated, .missing, .sample:
+        case .populated, .noSleepFreshDrink, .missing, .sample:
             if let intent = current.refreshIntent {
                 await fixtureAssistant.handle(intent, input: "Gallery fixture", app: fixtureApp)
             }
         }
+    }
+
+    @MainActor private func seedNoSleepFreshDrink() {
+        let now = AppModel.currentMillis()
+        _ = fixtureApp.addCustomDose(.init(mg: "95", source: "Drip", timestamp: now, note: "Synthetic fixture"))
     }
 
     static func calendarFixtures(now: Date) -> [Commitment] {

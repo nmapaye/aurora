@@ -512,10 +512,12 @@ struct AssistantCardView: View {
             chart
             if let outlook = energy.outlook { EnergyOutlookView(outlook: outlook, text: snapshotText) }
             CardDisclosure(title: "What’s recorded in this window") { chart.observations.padding(.top, Metrics.xs) }
-            CardDisclosure(title: "What the Model Used") { EnergyEvidenceSections(snapshot: energy, text: snapshotText) }
-            CardDisclosure(title: "What this means") {
-                Text(EnergyExplainer.meaning).font(.footnote).fixedSize(horizontal: false, vertical: true)
+            CardDisclosure(title: "Model details") {
+                ProjectionModelDetailsContent(snapshot: energy, text: snapshotText) {
+                    showModelDetails = true
+                }
             }
+            .accessibilityIdentifier("projection-model-details")
         } else {
             if let line = card.projectionStatusLine {
                 Text(line).font(.footnote).foregroundStyle(card.state == .failed ? Palette.destructive : Palette.textSecondary)

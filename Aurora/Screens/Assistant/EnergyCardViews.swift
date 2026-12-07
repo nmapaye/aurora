@@ -204,6 +204,7 @@ struct EnergyTimelineChart: View {
     @State private var selected: Date?
     @State private var adjustedIndex: Int?
     @State private var showSensitivity = false
+    @State private var selectedDrinkID: String?
     @Environment(\.isWideLayout) private var wide
 
     private struct Run: Identifiable {
@@ -216,6 +217,12 @@ struct EnergyTimelineChart: View {
         let id: Int
         let projected: Bool
         let points: [CaffeineTimeline.Point]
+    }
+
+    private struct DrinkCurveRun: Identifiable {
+        let id: Int
+        let projected: Bool
+        let points: [CaffeineTimeline.DrinkPoint]
     }
 
     private struct Band: Identifiable {
@@ -261,7 +268,11 @@ struct EnergyTimelineChart: View {
         doses = snapshot.observations.filter { $0.kind == .caffeine && $0.start >= (first ?? 0) }
 
         if let tl {
-            caffeineRuns = Self.caffeineRuns(tl.points)
+            caffeineRuns = Self.caffeineRuns(
+                tl.points,
+                drinkMarkers: tl.drinkMarkers,
+                usesAbsorptionRamp: tl.modelDetails.usesAbsorptionRamp
+            )
             drinkMarkers = tl.drinkMarkers.filter { $0.at >= tl.windowStart && $0.at <= tl.windowEnd }
             labeledDrinkIDs = Self.spacedDrinkLabelIDs(drinkMarkers)
             reactionMarkers = tl.reactionMarkers.filter { $0.completedAt >= tl.windowStart && $0.completedAt <= tl.windowEnd }
@@ -289,11 +300,14 @@ struct EnergyTimelineChart: View {
     /// Every mark's style, shared by the chart and its legend.
     private enum Style {
         static let lineWidth: CGFloat = 2
+        static let selectedDrinkWidth: CGFloat = 2.5
+        static let subduedLineWidth: CGFloat = 1.25
         static let projectedDash: [CGFloat] = [5, 4]
         static let sensitivityDash: [CGFloat] = [3, 3]
         static let bedtimeDash: [CGFloat] = [4, 4]
         static let line = Palette.tint
         static let caffeineLine = Palette.caffeineAccent
+        static let aggregateSubdued = Palette.textTertiary.opacity(0.42)
         static let now = Palette.textTertiary
         static let selection = Palette.textTertiary
         static let sensitivity = Palette.textTertiary.opacity(0.65)
@@ -303,12 +317,30 @@ struct EnergyTimelineChart: View {
         static let reaction = Palette.vigilanceAccent
     }
 
+    private var selectedDrinkCurve: CaffeineTimeline.DrinkCurve? {
+        guard let selectedDrinkID, let timeline else { return nil }
+        return timeline.drinkCurve(for: selectedDrinkID)
+    }
+
+    private func selectDrink(_ drink: CaffeineTimeline.DrinkMarker) {
+        if selectedDrinkID == drink.id {
+            selectedDrinkID = nil
+        } else {
+            selectedDrinkID = drink.id
+            mode = .caffeine
+            adjustedIndex = nil
+            selected = date(drink.at)
+        }
+    }
+
     var body: some View {
         let index = currentIndex
         VStack(alignment: .leading, spacing: Metrics.sm) {
             if timeline != nil { modeBar }
             readoutView(index: index)
-                .accessibilityHidden(true)
+            if mode == .caffeine, let drinkCurve = selectedDrinkCurve {
+                selectedDrinkSummaryView(drinkCurve)
+            }
             activeChart(highlight: index)
                 .frame(height: wide ? 240 : 180)
                 .environment(\.timeZone, timeZone)
@@ -411,8 +443,21 @@ struct EnergyTimelineChart: View {
         sleepBands.first { $0.start <= timeMs && timeMs <= $0.end }
     }
 
+    private func conciseKindLabel(_ kind: EnergyProjection.PointKind) -> String {
+        switch kind {
+        case .modeledPast: "Modeled"
+        case .current: "Now"
+        case .projected: "Projected"
+        }
+    }
+
+    private func formattedMgText(_ mg: Double) -> String {
+        let rounded = CaffeineAtTime.displayMg(mg)
+        return rounded == 0 ? CaffeineAtTime.lessThanFiveText : "About \(rounded) mg"
+    }
+
     private func value(_ point: EnergyProjection.Point) -> String {
-        point.modeledScore.map { "\($0)" } ?? "No score"
+        point.modeledScore.map { "\($0)" } ?? "Alertness unavailable"
     }
 
     private func spoken(index: Int) -> String {
@@ -421,7 +466,15 @@ struct EnergyTimelineChart: View {
         let caf = caffeinePoint(at: timeMs, index: index)
         var parts: [String] = []
         if mode == .caffeine, let caf {
-            if let bed = nearbyBedtime(at: timeMs), abs(bed.bedtime.at - timeMs) <= 5 * minuteMs {
+            if let drinkCurve = selectedDrinkCurve {
+                parts.append(text.fullDateTime(timeMs))
+                if timeMs < drinkCurve.drink.at {
+                    parts.append("Before \(drinkCurve.drink.label ?? "selected drink")")
+                } else {
+                    parts.append("Selected drink \(formattedMgText(drinkCurve.estimatedMg(at: timeMs)))")
+                }
+                parts.append("All drinks \(caf.valueText)")
+            } else if let bed = nearbyBedtime(at: timeMs), abs(bed.bedtime.at - timeMs) <= 5 * minuteMs {
                 parts.append(text.fullDateTime(bed.bedtime.at))
                 parts.append("Bedtime estimate \(bed.valueText)")
             } else {
@@ -429,14 +482,14 @@ struct EnergyTimelineChart: View {
                 parts.append("Estimated caffeine \(caf.valueText)")
             }
             if let score = alert.modeledScore { parts.append("\(EnergyEstimate.title) \(score)") }
-            parts.append(caf.kind.label)
+            parts.append(conciseKindLabel(caf.kind))
         } else {
             parts.append(text.fullDateTime(alert.t))
             let score = alert.modeledScore.map { "\(EnergyEstimate.title) \($0)" }
-                ?? "No modeled score, no recorded sleep block of at least 3 hours reaches the 18 hours before"
+                ?? "Needs 3h+ sleep in prior 18h for alertness"
             parts.append(score)
-            if let caf { parts.append("Estimated caffeine \(caf.valueText)") }
-            parts.append(alert.kind.label)
+            if let caf, !caf.isNoRecord { parts.append("Estimated caffeine \(caf.valueText)") }
+            parts.append(conciseKindLabel(alert.kind))
         }
         if let drink = nearbyDrink(at: timeMs) {
             parts.append("Drink \(drink.label ?? "Caffeine") \(numberText(drink.mg)) mg")
@@ -462,46 +515,170 @@ struct EnergyTimelineChart: View {
         let alert = alertPoint(at: timeMs, index: index)
         let caf = caffeinePoint(at: timeMs, index: index)
         let exactBed = nearbyBedtime(at: timeMs).flatMap { abs($0.bedtime.at - timeMs) <= 5 * minuteMs ? $0 : nil }
-        let displayTime = exactBed?.bedtime.at ?? (mode == .caffeine ? (caf?.t ?? alert.t) : alert.t)
+        let drinkCurve = mode == .caffeine ? selectedDrinkCurve : nil
+        let displayTime: Millis = {
+            if let exactBed, drinkCurve == nil { return exactBed.bedtime.at }
+            if selected != nil { return timeMs }
+            return mode == .caffeine ? (caf?.t ?? alert.t) : alert.t
+        }()
+        let pointKind: EnergyProjection.PointKind = displayTime < projection.capturedAt
+            ? .modeledPast
+            : (displayTime == projection.capturedAt ? .current : .projected)
+
+        VStack(alignment: .leading, spacing: Metrics.xxs) {
+            if mode == .alertness && alert.modeledScore == nil {
+                alertnessMissingReadout(displayTime: displayTime, kind: pointKind, caf: caf)
+                    .accessibilityHidden(true)
+            } else {
+                standardReadoutHeader(
+                    displayTime: displayTime,
+                    kind: pointKind,
+                    alert: alert,
+                    caf: caf,
+                    exactBed: exactBed,
+                    drinkCurve: drinkCurve
+                )
+                .accessibilityHidden(true)
+            }
+            contextBadges(timeMs: timeMs)
+        }
+    }
+
+    @ViewBuilder private func alertnessMissingReadout(
+        displayTime: Millis,
+        kind: EnergyProjection.PointKind,
+        caf: CaffeineTimeline.Point?
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Metrics.sm) {
+                    Text(text.fullDateTime(displayTime)).font(.caption).foregroundStyle(Palette.textSecondary)
+                    Spacer(minLength: 0)
+                    Text(conciseKindLabel(kind)).font(.caption).foregroundStyle(Palette.textSecondary)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(text.fullDateTime(displayTime)).font(.caption).foregroundStyle(Palette.textSecondary)
+                    Text(conciseKindLabel(kind)).font(.caption).foregroundStyle(Palette.textSecondary)
+                }
+            }
+            Label {
+                Text("Needs 3h+ sleep in prior 18h for alertness.")
+            } icon: {
+                Image(systemName: StatusTone.warning.symbol).accessibilityHidden(true)
+            }
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(Palette.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("timeline-alertness-missing-sleep")
+            if let caf, !caf.isNoRecord {
+                Text("Caffeine remaining: \(caf.valueText)")
+                    .font(Typography.source).foregroundStyle(Style.caffeine)
+            }
+        }
+    }
+
+    @ViewBuilder private func standardReadoutHeader(
+        displayTime: Millis,
+        kind: EnergyProjection.PointKind,
+        alert: EnergyProjection.Point,
+        caf: CaffeineTimeline.Point?,
+        exactBed: CaffeineTimeline.BedtimeEstimate?,
+        drinkCurve: CaffeineTimeline.DrinkCurve?
+    ) -> some View {
         let primaryValue: String = {
+            if let drinkCurve {
+                guard displayTime >= drinkCurve.drink.at else { return "Before drink" }
+                return formattedMgText(drinkCurve.estimatedMg(at: displayTime))
+            }
             if mode == .caffeine {
                 if let exactBed { return exactBed.valueText }
                 return caf?.valueText ?? CaffeineAtTime.noRecordText
             }
-            return value(alert)
+            return alert.modeledScore.map { "\($0)" } ?? CaffeineAtTime.noRecordText
         }()
         let secondaryLine: String = {
+            let kindText = exactBed != nil && drinkCurve == nil ? "Bedtime estimate" : conciseKindLabel(kind)
+            if let drinkCurve {
+                let drinkName = drinkCurve.drink.label ?? "Caffeine"
+                let totalPart = caf.map { " · All \($0.valueText)" } ?? ""
+                return "From \(drinkName)\(totalPart) · \(kindText)"
+            }
             if mode == .caffeine {
-                let kindLabel = exactBed != nil ? "Bedtime estimate" : (caf?.kind.label ?? alert.kind.label)
                 if let score = alert.modeledScore {
-                    return "\(kindLabel) · Alertness \(score)"
+                    return "\(kindText) · Alertness \(score)"
                 }
-                return kindLabel
+                return kindText
             }
-            if let caf {
-                return "\(alert.kind.label) · Caffeine \(caf.valueText)"
+            if let caf, !caf.isNoRecord {
+                return "\(kindText) · Caffeine \(caf.valueText)"
             }
-            return alert.kind.label
+            return kindText
         }()
 
-        VStack(alignment: .leading, spacing: Metrics.xxs) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: Metrics.sm) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(text.fullDateTime(displayTime)).font(.caption).foregroundStyle(Palette.textSecondary)
-                        Text(secondaryLine).font(.caption).foregroundStyle(Palette.textSecondary)
-                    }
-                    Spacer(minLength: 0)
-                    Text(primaryValue).font(Typography.heroValue).monospacedDigit()
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: Metrics.sm) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(primaryValue).font(Typography.heroValue).monospacedDigit()
                     Text(text.fullDateTime(displayTime)).font(.caption).foregroundStyle(Palette.textSecondary)
                     Text(secondaryLine).font(.caption).foregroundStyle(Palette.textSecondary)
                 }
+                Spacer(minLength: 0)
+                Text(primaryValue).font(Typography.heroValue).monospacedDigit()
             }
-            contextBadges(timeMs: timeMs)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(primaryValue).font(Typography.heroValue).monospacedDigit()
+                Text(text.fullDateTime(displayTime)).font(.caption).foregroundStyle(Palette.textSecondary)
+                Text(secondaryLine).font(.caption).foregroundStyle(Palette.textSecondary)
+            }
         }
+    }
+
+    private func selectedDrinkSummaryView(_ curve: CaffeineTimeline.DrinkCurve) -> some View {
+        let m = curve.milestones
+        let drinkTitle = curve.drink.label ?? "Recorded caffeine"
+        return VStack(alignment: .leading, spacing: Metrics.xxs) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Metrics.sm) {
+                    Text("\(drinkTitle) · \(numberText(m.loggedMg)) mg at \(text.clockTime(m.loggedAt))")
+                        .font(.footnote.weight(.semibold)).monospacedDigit()
+                        .foregroundStyle(Palette.textPrimary)
+                    Spacer(minLength: 0)
+                    Button("All drinks") { selectedDrinkID = nil }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Palette.tint)
+                        .accessibilityIdentifier("timeline-clear-drink-selection")
+                }
+                VStack(alignment: .leading, spacing: Metrics.xxs) {
+                    Text("\(drinkTitle) · \(numberText(m.loggedMg)) mg at \(text.clockTime(m.loggedAt))")
+                        .font(.footnote.weight(.semibold)).monospacedDigit()
+                        .foregroundStyle(Palette.textPrimary)
+                    Button("All drinks") { selectedDrinkID = nil }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Palette.tint)
+                        .accessibilityIdentifier("timeline-clear-drink-selection")
+                }
+            }
+            if m.usesAbsorptionRamp, let peakAt = m.peakAt, let peakMg = m.peakMg {
+                Text("Peak ~\(text.clockTime(peakAt)) (\(formattedMgText(peakMg))) · 50% fade ~\(text.clockTime(m.halfLifeAt)) (\(formattedMgText(m.halfLifeMg)))")
+                    .font(Typography.source).monospacedDigit()
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Onset: immediate model · 50% fade ~\(text.clockTime(m.halfLifeAt)) (\(formattedMgText(m.halfLifeMg)))")
+                    .font(Typography.source).monospacedDigit()
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let bed = bedtimeEstimate, let bedMg = m.remainingAtBedtimeMg {
+                Text("At bedtime (\(text.clockTime(bed.bedtime.at))): \(formattedMgText(bedMg)) from this drink")
+                    .font(Typography.source).monospacedDigit()
+                    .foregroundStyle(Style.bedtime)
+            }
+        }
+        .padding(.horizontal, Metrics.sm).padding(.vertical, Metrics.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.cardMuted, in: RoundedRectangle(cornerRadius: Metrics.controlRadius, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("timeline-selected-drink-summary")
     }
 
     @ViewBuilder private func contextBadges(timeMs: Millis) -> some View {
@@ -512,12 +689,36 @@ struct EnergyTimelineChart: View {
         if drink != nil || reaction != nil || bed != nil || sleeping {
             VStack(alignment: .leading, spacing: 2) {
                 if let drink {
-                    Label {
-                        Text("\(drink.label ?? "Caffeine") · \(numberText(drink.mg)) mg · \(text.clockTime(drink.at))")
-                    } icon: {
-                        Image(systemName: "arrowtriangle.up.fill").accessibilityHidden(true)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Metrics.xs) {
+                            Label {
+                                Text("\(drink.label ?? "Caffeine") · \(numberText(drink.mg)) mg · \(text.clockTime(drink.at))")
+                            } icon: {
+                                Image(systemName: "arrowtriangle.up.fill").accessibilityHidden(true)
+                            }
+                            .font(Typography.source).foregroundStyle(Style.caffeine)
+                            if selectedDrinkID != drink.id {
+                                Button("Single drink") { selectDrink(drink) }
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Palette.tint)
+                                    .accessibilityIdentifier("timeline-inspect-nearby-drink")
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label {
+                                Text("\(drink.label ?? "Caffeine") · \(numberText(drink.mg)) mg · \(text.clockTime(drink.at))")
+                            } icon: {
+                                Image(systemName: "arrowtriangle.up.fill").accessibilityHidden(true)
+                            }
+                            .font(Typography.source).foregroundStyle(Style.caffeine)
+                            if selectedDrinkID != drink.id {
+                                Button("Single drink") { selectDrink(drink) }
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Palette.tint)
+                                    .accessibilityIdentifier("timeline-inspect-nearby-drink")
+                            }
+                        }
                     }
-                    .font(Typography.source).foregroundStyle(Style.caffeine)
                 }
                 if let bed {
                     Label {
@@ -545,17 +746,8 @@ struct EnergyTimelineChart: View {
 
     @ViewBuilder private func quickJumpControls(_ tl: CaffeineTimeline) -> some View {
         VStack(alignment: .leading, spacing: Metrics.xs) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Metrics.xs) {
-                    bedtimeJumpButton
-                    if let onOpenModelDetails { modelDetailsButton(onOpenModelDetails) }
-                }
-                VStack(spacing: Metrics.xs) {
-                    bedtimeJumpButton
-                    if let onOpenModelDetails { modelDetailsButton(onOpenModelDetails) }
-                }
-            }
-            if mode == .caffeine, let sensitivity = tl.modelDetails.sensitivity {
+            bedtimeJumpButton
+            if mode == .caffeine, selectedDrinkCurve == nil, let sensitivity = tl.modelDetails.sensitivity {
                 Toggle("Faster/slower reference", isOn: $showSensitivity)
                     .font(.footnote)
                     .accessibilityIdentifier("timeline-sensitivity-toggle")
@@ -569,18 +761,19 @@ struct EnergyTimelineChart: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Metrics.xs) {
                         ForEach(Array(drinkMarkers.enumerated()), id: \.element.id) { index, drink in
+                            let chosen = selectedDrinkID == drink.id
                             Button {
-                                adjustedIndex = nil
-                                selected = date(drink.at)
+                                selectDrink(drink)
                             } label: {
                                 Text("\(text.clockTime(drink.at)) · \(numberText(drink.mg)) mg")
                                     .font(.caption.weight(.medium)).monospacedDigit()
                                     .padding(.horizontal, Metrics.sm)
                                     .frame(minHeight: Metrics.minimumTouchTarget)
-                                    .background(Palette.selectionFill, in: Capsule())
+                                    .background(chosen ? Palette.primaryButton : Palette.selectionFill, in: Capsule())
                             }
                             .buttonStyle(.auroraPress)
-                            .foregroundStyle(Style.caffeine)
+                            .foregroundStyle(chosen ? Palette.primaryButtonText : Style.caffeine)
+                            .accessibilityAddTraits(chosen ? .isSelected : [])
                             .accessibilityIdentifier("timeline-drink-\(index)")
                         }
                     }
@@ -607,12 +800,6 @@ struct EnergyTimelineChart: View {
         }
     }
 
-    private func modelDetailsButton(_ action: @escaping () -> Void) -> some View {
-        Button("Model & sources", action: action)
-            .buttonStyle(.auroraSecondary)
-            .accessibilityIdentifier("timeline-model-details")
-    }
-
     /// Contiguous scored points, split where there is no score and where
     /// modeled turns to projected. The current point joins both sides.
     private static func runs(_ points: [EnergyProjection.Point]) -> [Run] {
@@ -624,7 +811,7 @@ struct EnergyTimelineChart: View {
             current = []
         }
         for point in points {
-            guard point.modeledScore != nil else { close(); continue }
+            guard point.plotScore != nil else { close(); continue }
             let isProjected = point.kind == .projected
             if isProjected != projected {
                 let joint = current.last
@@ -638,12 +825,47 @@ struct EnergyTimelineChart: View {
         return runs
     }
 
-    private static func caffeineRuns(_ points: [CaffeineTimeline.Point]) -> [CaffeineRun] {
+    private static func caffeineRuns(
+        _ points: [CaffeineTimeline.Point],
+        drinkMarkers: [CaffeineTimeline.DrinkMarker],
+        usesAbsorptionRamp: Bool
+    ) -> [CaffeineRun] {
         var runs: [CaffeineRun] = []
         var current: [CaffeineTimeline.Point] = []
         var projected = false
+        let instantIntakeTimes = usesAbsorptionRamp ? [] : Set(drinkMarkers.map(\.at))
         func close() {
-            if !current.isEmpty { runs.append(CaffeineRun(id: runs.count, projected: projected, points: current)) }
+            if current.count >= 2 {
+                runs.append(CaffeineRun(id: runs.count, projected: projected, points: current))
+            }
+            current = []
+        }
+        for point in points {
+            guard point.contributingCount > 0 else { close(); continue }
+            if instantIntakeTimes.contains(point.t), !current.isEmpty {
+                close()
+            }
+            let isProjected = point.kind == .projected
+            if isProjected != projected {
+                let joint = current.last
+                close()
+                if let joint, joint.kind == .current { current = [joint] }
+                projected = isProjected
+            }
+            current.append(point)
+        }
+        close()
+        return runs
+    }
+
+    private static func drinkCurveRuns(_ points: [CaffeineTimeline.DrinkPoint]) -> [DrinkCurveRun] {
+        var runs: [DrinkCurveRun] = []
+        var current: [CaffeineTimeline.DrinkPoint] = []
+        var projected = false
+        func close() {
+            if current.count >= 2 {
+                runs.append(DrinkCurveRun(id: runs.count, projected: projected, points: current))
+            }
             current = []
         }
         for point in points {
@@ -683,13 +905,14 @@ struct EnergyTimelineChart: View {
     }
 
     private func caffeineChart(_ tl: CaffeineTimeline, highlight: Int) -> some View {
-        Chart {
+        let singleCurve = selectedDrinkCurve
+        return Chart {
             caffeineBackgroundMarks()
-            if showSensitivity, tl.modelDetails.sensitivity != nil {
+            if showSensitivity, singleCurve == nil, tl.modelDetails.sensitivity != nil {
                 caffeineSensitivityMarks(tl)
             }
-            caffeineCurveMarks()
-            caffeineMarkerMarks(tl)
+            caffeineCurveMarks(singleCurve: singleCurve)
+            caffeineMarkerMarks(tl, singleCurve: singleCurve)
             caffeineSelectionMarks(tl, highlight: highlight)
         }
         .chartYScale(domain: 0...caffeineYMax)
@@ -720,21 +943,25 @@ struct EnergyTimelineChart: View {
     }
 
     @ChartContentBuilder private func caffeineSensitivityMarks(_ tl: CaffeineTimeline) -> some ChartContent {
-        ForEach(tl.points, id: \.t) { point in
+        ForEach(tl.points.filter { $0.contributingCount > 0 }, id: \.t) { point in
             if let fast = point.fasterMg {
                 LineMark(x: .value("Time", date(point.t)), y: .value("Caffeine", fast), series: .value("Series", "faster"))
                     .foregroundStyle(Style.sensitivity)
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: Style.sensitivityDash))
+                    .interpolationMethod(.monotone)
             }
             if let slow = point.slowerMg {
                 LineMark(x: .value("Time", date(point.t)), y: .value("Caffeine", slow), series: .value("Series", "slower"))
                     .foregroundStyle(Style.sensitivity)
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: Style.sensitivityDash))
+                    .interpolationMethod(.monotone)
             }
         }
     }
 
-    @ChartContentBuilder private func caffeineCurveMarks() -> some ChartContent {
+    @ChartContentBuilder private func caffeineCurveMarks(singleCurve: CaffeineTimeline.DrinkCurve?) -> some ChartContent {
+        let aggregateColor = singleCurve != nil ? Style.aggregateSubdued : Style.caffeineLine
+        let aggregateWidth = singleCurve != nil ? Style.subduedLineWidth : Style.lineWidth
         ForEach(caffeineRuns) { run in
             ForEach(run.points, id: \.t) { point in
                 LineMark(
@@ -742,24 +969,60 @@ struct EnergyTimelineChart: View {
                     y: .value("Estimated caffeine", point.estimatedMg),
                     series: .value("CaffeineRun", "\(run.id)")
                 )
-                .foregroundStyle(Style.caffeineLine)
-                .lineStyle(StrokeStyle(lineWidth: Style.lineWidth, dash: run.projected ? Style.projectedDash : []))
-                .interpolationMethod(.linear)
+                .foregroundStyle(aggregateColor)
+                .lineStyle(StrokeStyle(lineWidth: aggregateWidth, dash: run.projected ? Style.projectedDash : []))
+                .interpolationMethod(.monotone)
+            }
+        }
+        if let singleCurve {
+            ForEach(Self.drinkCurveRuns(singleCurve.points)) { run in
+                ForEach(run.points, id: \.t) { point in
+                    LineMark(
+                        x: .value("Time", date(point.t)),
+                        y: .value("Selected drink caffeine", point.estimatedMg),
+                        series: .value("DrinkCurveRun", "\(run.id)")
+                    )
+                    .foregroundStyle(Style.caffeineLine)
+                    .lineStyle(StrokeStyle(lineWidth: Style.selectedDrinkWidth, dash: run.projected ? Style.projectedDash : []))
+                    .interpolationMethod(.monotone)
+                }
+            }
+            if singleCurve.milestones.usesAbsorptionRamp,
+               let peakAt = singleCurve.milestones.peakAt,
+               let peakMg = singleCurve.milestones.peakMg,
+               peakAt >= timeline?.windowStart ?? peakAt,
+               peakAt <= timeline?.windowEnd ?? peakAt {
+                PointMark(x: .value("Drink peak", date(peakAt)), y: .value("Selected drink caffeine", peakMg))
+                    .symbol(.circle)
+                    .symbolSize(45)
+                    .foregroundStyle(Style.caffeineLine)
+                    .annotation(position: .top, spacing: 2) {
+                        Text("Peak")
+                            .font(.caption2)
+                            .foregroundStyle(Style.caffeineLine)
+                    }
             }
         }
     }
 
-    @ChartContentBuilder private func caffeineMarkerMarks(_ tl: CaffeineTimeline) -> some ChartContent {
+    @ChartContentBuilder private func caffeineMarkerMarks(
+        _ tl: CaffeineTimeline,
+        singleCurve: CaffeineTimeline.DrinkCurve?
+    ) -> some ChartContent {
         ForEach(drinkMarkers) { drink in
-            PointMark(x: .value("Recorded caffeine", date(drink.at)), y: .value("Estimated caffeine", drink.estimatedMgAtDrink))
+            let isSelected = singleCurve?.drink.id == drink.id
+            let yMg = isSelected ? (singleCurve?.estimatedMg(at: drink.at) ?? drink.estimatedMgAtDrink) : drink.estimatedMgAtDrink
+            let baseOpacity = drink.source == .sample ? 0.5 : 1.0
+            let opacity = singleCurve == nil ? baseOpacity : (isSelected ? baseOpacity : baseOpacity * 0.45)
+            PointMark(x: .value("Recorded caffeine", date(drink.at)), y: .value("Estimated caffeine", yMg))
                 .symbol(.triangle)
-                .symbolSize(55)
-                .foregroundStyle(Style.caffeine.opacity(drink.source == .sample ? 0.5 : 1))
+                .symbolSize(isSelected ? 90 : 55)
+                .foregroundStyle(Style.caffeine.opacity(opacity))
                 .annotation(position: .top, spacing: 2) {
-                    if labeledDrinkIDs.contains(drink.id) {
+                    if isSelected || (singleCurve == nil && labeledDrinkIDs.contains(drink.id)) {
                         Text("\(numberText(drink.mg)) mg")
                             .font(.caption2).monospacedDigit()
-                            .foregroundStyle(Palette.textSecondary)
+                            .foregroundStyle(isSelected ? Style.caffeine : Palette.textSecondary)
                     }
                 }
         }
@@ -774,12 +1037,15 @@ struct EnergyTimelineChart: View {
                 .foregroundStyle(Style.bedtime)
                 .lineStyle(StrokeStyle(lineWidth: 1.2, dash: Style.bedtimeDash))
                 .accessibilityHidden(true)
-            PointMark(x: .value("Bedtime", date(bed.bedtime.at)), y: .value("Estimated caffeine", bed.estimatedMg))
+            let bedY = singleCurve?.milestones.remainingAtBedtimeMg ?? bed.estimatedMg
+            PointMark(x: .value("Bedtime", date(bed.bedtime.at)), y: .value("Estimated caffeine", bedY))
                 .symbol(.circle)
                 .symbolSize(60)
                 .foregroundStyle(Style.bedtime)
                 .annotation(position: .top, spacing: 2) {
-                    Text(bedCompactLabel(bed))
+                    Text(singleCurve != nil
+                         ? "Bed · \(formattedMgText(bedY))"
+                         : bedCompactLabel(bed))
                         .font(.caption2).monospacedDigit()
                         .foregroundStyle(Style.bedtime)
                 }
@@ -791,7 +1057,17 @@ struct EnergyTimelineChart: View {
             .foregroundStyle(Style.now)
             .lineStyle(StrokeStyle(lineWidth: 1))
             .accessibilityHidden(true)
-        if tl.points.indices.contains(tl.currentIndex) {
+        if let singleCurve {
+            if tl.capturedAt >= singleCurve.drink.at {
+                PointMark(
+                    x: .value("Now", date(tl.capturedAt)),
+                    y: .value("Estimated caffeine", singleCurve.milestones.remainingAtNowMg)
+                )
+                .symbolSize(65)
+                .foregroundStyle(Style.caffeineLine)
+                .accessibilityHidden(true)
+            }
+        } else if tl.points.indices.contains(tl.currentIndex), tl.points[tl.currentIndex].contributingCount > 0 {
             PointMark(x: .value("Now", date(tl.capturedAt)), y: .value("Estimated caffeine", tl.points[tl.currentIndex].estimatedMg))
                 .symbolSize(65)
                 .foregroundStyle(Style.caffeineLine)
@@ -828,10 +1104,14 @@ struct EnergyTimelineChart: View {
             }
             ForEach(runs) { run in
                 ForEach(run.points, id: \.t) { point in
-                    LineMark(x: .value("Time", date(point.t)), y: .value("Modeled alertness", point.modeledScore ?? 0), series: .value("Run", "\(run.id)"))
-                        .foregroundStyle(Style.line)
-                        .lineStyle(StrokeStyle(lineWidth: Style.lineWidth, dash: run.projected ? Style.projectedDash : []))
-                        .interpolationMethod(.linear)
+                    LineMark(
+                        x: .value("Time", date(point.t)),
+                        y: .value("Modeled alertness", point.plotScore ?? 0),
+                        series: .value("Run", "\(run.id)")
+                    )
+                    .foregroundStyle(Style.line)
+                    .lineStyle(StrokeStyle(lineWidth: Style.lineWidth, dash: run.projected ? Style.projectedDash : []))
+                    .interpolationMethod(.monotone)
                 }
             }
             ForEach(doses) { dose in
@@ -858,7 +1138,7 @@ struct EnergyTimelineChart: View {
                 .foregroundStyle(Style.now)
                 .lineStyle(StrokeStyle(lineWidth: 1))
                 .accessibilityHidden(true)
-            if let score = projection.current.modeledScore {
+            if let score = projection.current.plotScore {
                 // The score is the card's headline; as a point it was a tiny target.
                 PointMark(x: .value("Now", date(projection.capturedAt)), y: .value("Modeled alertness", score))
                     .symbolSize(70)
@@ -900,21 +1180,40 @@ struct EnergyTimelineChart: View {
     private var legend: some View {
         var items: [ChartLegend.Item] = []
         if mode == .caffeine && timeline != nil {
-            if caffeineRuns.contains(where: { !$0.projected }) {
-                items.append(.init(title: "Modeled", swatch: AnyView(Self.lineSwatch(color: Style.caffeineLine, dash: []))))
-            }
-            if caffeineRuns.contains(where: \.projected) {
-                items.append(.init(title: "Projected", swatch: AnyView(Self.lineSwatch(color: Style.caffeineLine, dash: Style.projectedDash))))
-            }
-            if showSensitivity, timeline?.modelDetails.sensitivity != nil {
-                items.append(.init(title: "Faster/slower ref", swatch: AnyView(Self.lineSwatch(color: Style.sensitivity, dash: Style.sensitivityDash, width: 1))))
+            if let singleCurve = selectedDrinkCurve {
+                let singleRuns = Self.drinkCurveRuns(singleCurve.points)
+                if singleRuns.contains(where: { !$0.projected }) {
+                    items.append(.init(title: "Selected drink", swatch: AnyView(Self.lineSwatch(color: Style.caffeineLine, dash: [], width: Style.selectedDrinkWidth))))
+                }
+                if singleRuns.contains(where: \.projected) {
+                    items.append(.init(title: "Projected drink", swatch: AnyView(Self.lineSwatch(color: Style.caffeineLine, dash: Style.projectedDash, width: Style.selectedDrinkWidth))))
+                }
+                if !caffeineRuns.isEmpty {
+                    items.append(.init(title: "All drinks", swatch: AnyView(Self.lineSwatch(color: Style.aggregateSubdued, dash: [], width: Style.subduedLineWidth))))
+                }
+            } else {
+                if caffeineRuns.contains(where: { !$0.projected }) {
+                    items.append(.init(title: "Modeled", swatch: AnyView(Self.lineSwatch(color: Style.caffeineLine, dash: []))))
+                }
+                if caffeineRuns.contains(where: \.projected) {
+                    items.append(.init(title: "Projected", swatch: AnyView(Self.lineSwatch(color: Style.caffeineLine, dash: Style.projectedDash))))
+                }
+                if showSensitivity, timeline?.modelDetails.sensitivity != nil {
+                    items.append(.init(title: "Faster/slower ref", swatch: AnyView(Self.lineSwatch(color: Style.sensitivity, dash: Style.sensitivityDash, width: 1))))
+                }
             }
         } else {
             if runs.contains(where: { !$0.projected }) { items.append(.init(title: "Modeled", swatch: AnyView(Self.lineSwatch(color: Style.line, dash: [])))) }
             if runs.contains(where: \.projected) { items.append(.init(title: "Projected", swatch: AnyView(Self.lineSwatch(color: Style.line, dash: Style.projectedDash)))) }
         }
         let dotColor = (mode == .caffeine && timeline != nil) ? Style.caffeineLine : Style.line
-        let showsNowDot = (mode == .caffeine && timeline != nil) || projection.current.modeledScore != nil
+        let showsNowDot: Bool = {
+            if mode == .caffeine, let tl = timeline {
+                if let singleCurve = selectedDrinkCurve { return tl.capturedAt >= singleCurve.drink.at }
+                return tl.points.indices.contains(tl.currentIndex) && tl.points[tl.currentIndex].contributingCount > 0
+            }
+            return projection.current.plotScore != nil
+        }()
         items.append(.init(title: "Now", swatch: AnyView(Rectangle().fill(Style.now).frame(width: 1).overlay {
             if showsNowDot { Circle().fill(dotColor).frame(width: 6, height: 6) }
         })))
@@ -1007,4 +1306,86 @@ struct EnergyOutlookView: View {
 enum EnergyExplainer {
     /// "What this means", in plain words.
     static let meaning = "Aurora estimates your alertness from 0 to 100 using your recorded sleep, caffeine and the time of day. Higher means more alert. After now, the line assumes you add no more sleep or caffeine."
+}
+
+/// Unobtrusive consolidated model details, limits, and primary literature links
+/// shown inside the single "Model details" disclosure on the timeline card.
+struct ProjectionModelDetailsContent: View {
+    let snapshot: EnergySnapshot
+    let text: DateText
+    var onOpenSheet: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Metrics.md) {
+            if let details = snapshot.caffeineTimeline?.modelDetails {
+                caffeineSection(details)
+            }
+            alertnessSection
+            if let onOpenSheet {
+                Button("Bedtime & sensitivity settings", action: onOpenSheet)
+                    .buttonStyle(.auroraSecondary)
+                    .accessibilityIdentifier("timeline-model-details")
+            }
+        }
+        .padding(.top, Metrics.xs)
+    }
+
+    private func caffeineSection(_ details: CaffeineModelDetails) -> some View {
+        let citations = uniqueCitations(from: details.assumptions)
+        return VStack(alignment: .leading, spacing: Metrics.xs) {
+            SectionLabel(text: "Caffeine model")
+            Text("\(details.provenance.halfLifeSource) · \(details.provenance.absorptionMode)")
+                .font(Typography.source).foregroundStyle(Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(details.estimateNotice)
+                .font(.footnote).foregroundStyle(Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(details.assumptions) { assumption in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(assumption.title).font(Typography.label.weight(.semibold))
+                    Text(assumption.summary).font(.footnote).foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Limit: \(assumption.limit)").font(.footnote).foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if !citations.isEmpty {
+                SectionLabel(text: "Primary sources")
+                ForEach(citations) { citation in
+                    if let raw = citation.url, let url = URL(string: raw) {
+                        Link(destination: url) {
+                            Label {
+                                Text(citation.shortLabel)
+                            } icon: {
+                                Image(systemName: "arrow.up.right.square").accessibilityHidden(true)
+                            }
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Palette.tint)
+                            .frame(maxWidth: .infinity, minHeight: Metrics.minimumTouchTarget, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var alertnessSection: some View {
+        VStack(alignment: .leading, spacing: Metrics.xs) {
+            SectionLabel(text: "Alertness curve")
+            Text(EnergyExplainer.meaning)
+                .font(.footnote).foregroundStyle(Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            EnergyEvidenceSections(snapshot: snapshot, text: text, showsRecordedByYou: false)
+        }
+    }
+
+    private func uniqueCitations(from assumptions: [CaffeineModelDetails.Assumption]) -> [CaffeineModelDetails.Citation] {
+        var seen: Set<String> = []
+        var list: [CaffeineModelDetails.Citation] = []
+        for citation in assumptions.flatMap(\.citations) where seen.insert(citation.id).inserted {
+            list.append(citation)
+        }
+        return list
+    }
 }

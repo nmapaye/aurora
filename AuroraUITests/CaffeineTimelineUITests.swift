@@ -68,6 +68,22 @@ final class CaffeineTimelineUITests: XCTestCase {
             bedtimeChip.tap()
         }
 
+        let firstDrink = app.buttons["timeline-drink-0"]
+        for _ in 0..<4 where !firstDrink.isHittable { app.swipeUp() }
+        if firstDrink.exists {
+            firstDrink.tap()
+            XCTAssertTrue(app.otherElements["timeline-selected-drink-summary"].waitForExistence(timeout: 3))
+            XCTAssertTrue(app.buttons["timeline-clear-drink-selection"].exists)
+            app.buttons["timeline-clear-drink-selection"].tap()
+        }
+
+        let detailsDisclosure = app.buttons["Model details"]
+        for _ in 0..<4 where !detailsDisclosure.isHittable { app.swipeUp() }
+        if detailsDisclosure.exists {
+            detailsDisclosure.tap()
+            XCTAssertTrue(app.buttons["timeline-model-details"].waitForExistence(timeout: 3))
+        }
+
         let exactPhoto = app.buttons["gallery-photo-redBullExact"]
         for _ in 0..<10 where !exactPhoto.isHittable { app.swipeUp() }
         XCTAssertTrue(exactPhoto.exists)
@@ -83,5 +99,37 @@ final class CaffeineTimelineUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Log from Photo"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["photo-log-save"].isEnabled)
         app.buttons["photo-log-cancel"].tap()
+    }
+
+    func testGalleryNoSleepFreshDrinkAndPerDrinkSelection() {
+        app = XCUIApplication()
+        app.launchArguments = [
+            "-AuroraDesignGallery",
+            "-AuroraGalleryExperience", "energyProjection",
+            "-AuroraGalleryEnergyVariant", "noSleepFreshDrink",
+        ]
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Aurora Design Gallery"].waitForExistence(timeout: 15))
+
+        let curve = app.otherElements["assistant-energy-curve"]
+        XCTAssertTrue(curve.waitForExistence(timeout: 8))
+        XCTAssertTrue(curve.label.contains("Modeled."))
+        XCTAssertFalse(app.staticTexts["No score"].exists)
+        XCTAssertTrue(app.buttons["timeline-set-bedtime"].exists)
+
+        let drinkChip = app.buttons["timeline-drink-0"]
+        XCTAssertTrue(drinkChip.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !drinkChip.isHittable { app.swipeUp() }
+        drinkChip.tap()
+        XCTAssertTrue(app.otherElements["timeline-selected-drink-summary"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["timeline-clear-drink-selection"].exists)
+        app.buttons["timeline-clear-drink-selection"].tap()
+
+        let picker = app.segmentedControls["timeline-mode-picker"]
+        XCTAssertTrue(picker.exists)
+        for _ in 0..<4 where !picker.isHittable { app.swipeDown() }
+        picker.buttons["Alertness"].tap()
+        XCTAssertFalse(app.staticTexts["No score"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["timeline-alertness-missing-sleep"].waitForExistence(timeout: 3))
     }
 }
