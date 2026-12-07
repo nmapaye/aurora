@@ -73,6 +73,10 @@ const darkIcon = icon(`
 const tintedIcon = icon(glyph('url(#waveTint)', '#FFFFFF'));
 
 const png = (s) => sharp(Buffer.from(s)).png();
+// App Store Connect rejects an App Store icon with an alpha channel
+// (ITMS-90717), even a fully opaque one. The light icon fills its square,
+// so dropping the channel doesn't change a pixel.
+const opaquePng = (s) => sharp(Buffer.from(s)).removeAlpha().png();
 const CATALOG = 'Aurora/Assets.xcassets';
 const ICONSET = `${CATALOG}/AppIcon.appiconset`;
 
@@ -84,6 +88,6 @@ await png(tintedIcon).toFile('assets/icons/ios-tinted.png');
 await png(lightIcon).toFile('assets/icon.png');
 await png(lightIcon).toFile('assets/icons/app-icon.png');
 // Xcode asset catalog
-await png(lightIcon).toFile(`${ICONSET}/App-Icon-1024x1024@1x.png`);
+await opaquePng(lightIcon).toFile(`${ICONSET}/App-Icon-1024x1024@1x.png`);
 await png(darkIcon).toFile(`${ICONSET}/App-Icon-dark-1024x1024@1x.png`);
 await png(tintedIcon).toFile(`${ICONSET}/App-Icon-tinted-1024x1024@1x.png`);
