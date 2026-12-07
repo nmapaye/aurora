@@ -81,18 +81,117 @@ public enum DrinkPhotoMatcher {
             return .noMatch("Aurora couldn't read a drink name in this photo. Try a closer photo of the label, or choose the drink yourself.")
         }
         let idf = inverseFrequency(db)
-        var scored: [Candidate] = []
+        let joinedWords = words.joined(separator: " ")
+        let labelVolumes = observation.labelVolumes
+        let nonUSMarket = hasNonUSMarketCue(in: joinedWords)
+        var rawScored: [(entry: CaffeineDatabase.Entry, score: Double, hasConflict: Bool, matchesVolume: Bool)] = []
         for entry in db.entries {
-            let score = self.score(query: query, entry: entry, idf: idf)
-            if score >= minimumScore { scored.append(Candidate(entry: entry, score: score, reason: .text)) }
+            var score = self.score(query: query, entry: entry, idf: idf)
+            let conflict = hasVariantConflict(text: joinedWords, entry: entry)
+            if conflict {
+                score = max(0, score - 0.35)
+            }
+            let matchesVolume = entry.publishedServingsOnly && !labelVolumes.isEmpty && labelVolumes.contains {
+                DrinkPhotoConfirmation.publishedServing(matching: $0, in: entry) != nil
+            }
+            if matchesVolume && !conflict {
+                score = min(1, score + 0.08)
+            }
+            if score >= minimumScore {
+                rawScored.append((entry, score, conflict, matchesVolume))
+            }
         }
-        scored.sort { $0.score != $1.score ? $0.score > $1.score : $0.entry.id < $1.entry.id }
-        let top = Array(scored.prefix(limit))
-        guard let first = top.first else {
+        // When a published-serving brand matches the label's container size,
+        // demote other published-serving entries of the same brand whose size
+        // differs so generic USDA fallbacks remain visible in the list.
+        let brandsWithMatchedVolume = Set(rawScored.filter(\.matchesVolume).compactMap { $0.entry.brand?.lowercased() })
+        var scored: [(candidate: Candidate, hasConflict: Bool, matchesVolume: Bool)] = []
+        for item in rawScored {
+            var adjusted = item.score
+            if item.entry.publishedServingsOnly, !item.matchesVolume,
+               let brand = item.entry.brand?.lowercased(), brandsWithMatchedVolume.contains(brand) {
+                adjusted = max(0, adjusted - 0.25)
+            }
+            if adjusted >= minimumScore {
+                scored.append((Candidate(entry: item.entry, score: adjusted, reason: .text), item.hasConflict, item.matchesVolume))
+            }
+        }
+        scored.sort {
+            if $0.candidate.score != $1.candidate.score { return $0.candidate.score > $1.candidate.score }
+            let lhsExactVol = $0.matchesVolume && !$0.hasConflict
+            let rhsExactVol = $1.matchesVolume && !$1.hasConflict
+            if lhsExactVol != rhsExactVol { return lhsExactVol }
+            let lhsMfr = $0.candidate.entry.source == "manufacturer" && !$0.hasConflict
+            let rhsMfr = $1.candidate.entry.source == "manufacturer" && !$1.hasConflict
+            if lhsMfr != rhsMfr { return lhsMfr }
+            return $0.candidate.entry.id < $1.candidate.entry.id
+        }
+        let topEntries = Array(scored.prefix(limit))
+        let top = topEntries.map(\.candidate)
+        guard let first = topEntries.first else {
             return .noMatch("No drink in Aurora's caffeine database matched this photo. Search the database or enter the amount yourself.")
         }
-        let margin = first.score - (top.dropFirst().first?.score ?? 0)
-        return .candidates(top, confident: first.score >= confidentScore && margin >= confidentMargin)
+        let margin = first.candidate.score - (top.dropFirst().first?.score ?? 0)
+        let firstConflicts = first.hasConflict
+        let marketAmbiguous = nonUSMarket && (first.candidate.entry.market != nil || first.candidate.entry.publishedServingsOnly)
+        let confident = !firstConflicts && !marketAmbiguous && first.candidate.score >= confidentScore && margin >= confidentMargin
+        return .candidates(top, confident: confident)
+    }
+
+    static let variantConflictTerms: [(phrase: String, allowedInEntry: [String])] = [
+        ("caffeine free", ["caffeine free", "caffeine-free"]),
+        ("caffeine-free", ["caffeine free", "caffeine-free"]),
+        ("zero caffeine", ["zero caffeine", "caffeine free", "caffeine-free"]),
+        ("decaf", ["decaf", "decaffeinated"]),
+        ("hydration", ["hydration"]),
+        ("essentials", ["essentials"]),
+        ("ultimate", ["ultimate"]),
+        ("smart", ["smart"]),
+        ("zero sugar", ["zero sugar", "sugar free", "sugar-free", "zero"]),
+        ("sugarfree", ["sugarfree", "sugar free", "sugar-free"]),
+        ("sugar free", ["sugar free", "sugar-free", "sugarfree"]),
+        ("zero", ["zero", "zero sugar"]),
+        ("diet", ["diet", "light"]),
+        ("cherry", ["cherry"]),
+        ("vanilla", ["vanilla"]),
+        ("editions", ["editions", "edition"]),
+    ]
+
+    static let nonUSMarketTokens: Set<String> = ["uk", "eu", "europe", "canada", "canadian", "australia", "japan", "austria", "germany", "france", "gb"]
+
+    /// True when the label text includes a variant or formulation modifier
+    /// (such as "Essentials", "Zero Sugar", "Diet", "Decaf", "Caffeine Free")
+    /// that the candidate record does not carry.
+    static func hasVariantConflict(text: String, entry: CaffeineDatabase.Entry) -> Bool {
+        let foldedInput = foldWords(text)
+        let entryText = foldWords([entry.name, entry.brand, entry.variant].compactMap { $0 }.joined(separator: " "))
+        for rule in variantConflictTerms {
+            if foldedInput.contains(" " + rule.phrase + " ") {
+                let entryMatches = rule.allowedInEntry.contains { entryText.contains(" " + $0 + " ") }
+                if !entryMatches { return true }
+            }
+        }
+        return false
+    }
+
+    /// True when OCR or model text points to a non-US market (explicit country
+    /// or metric-only 330/500 mL containers without US fl oz markings).
+    static func hasNonUSMarketCue(in text: String) -> Bool {
+        let folded = foldWords(text)
+        let words = Set(folded.split(separator: " ").map(String.init))
+        if !words.isDisjoint(with: nonUSMarketTokens) { return true }
+        let hasUSFluidOz = text.range(of: #"(?i)\bfl\.?\s*oz\b|\bfluid\s+ounces?\b|\boz\b"#, options: .regularExpression) != nil
+        if !hasUSFluidOz {
+            let metricNonUS = text.range(of: #"(?i)\b(330|500)\s*m[lL]\b"#, options: .regularExpression) != nil
+            if metricNonUS { return true }
+        }
+        return false
+    }
+
+    private static func foldWords(_ text: String) -> String {
+        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        let cleaned = folded.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
+        return " " + cleaned + " "
     }
 
     /// Brands on the Not in Database list (docs/caffeine-brands-provenance.json
@@ -231,16 +330,29 @@ public struct DrinkPhotoConfirmation: Equatable, Sendable {
     public private(set) var manualName: String?
     public var timestamp: Millis
     public let noMatchMessage: String?
+    public let ambiguityNotice: String?
 
     public init(result: DrinkPhotoMatcher.Result, observation: DrinkPhotoObservation, timestamp: Millis) {
         self.timestamp = timestamp
         labelVolumes = observation.labelVolumes
+        let joinedWords = (observation.recognizedText + [observation.modelDrink, observation.modelBrand]).joined(separator: " ")
         switch result {
         case .candidates(let list, let confident):
             candidates = list; noMatchMessage = nil
-            if confident, let first = list.first { entry = first.entry }
+            if confident, let first = list.first {
+                entry = first.entry
+                ambiguityNotice = nil
+            } else if DrinkPhotoMatcher.hasNonUSMarketCue(in: joinedWords) && list.contains(where: { $0.entry.market != nil || $0.entry.publishedServingsOnly }) {
+                ambiguityNotice = "Market or regional recipe may differ. Verify the label or enter the amount yourself."
+            } else if list.contains(where: { DrinkPhotoMatcher.hasVariantConflict(text: joinedWords, entry: $0.entry) }) {
+                ambiguityNotice = "Exact variant isn’t verified in Aurora’s database. Confirm the drink or enter the amount from the label."
+            } else if list.count > 1 {
+                ambiguityNotice = "Multiple sizes or variants matched. Confirm the exact drink below."
+            } else {
+                ambiguityNotice = nil
+            }
         case .noMatch(let message):
-            candidates = []; noMatchMessage = message
+            candidates = []; noMatchMessage = message; ambiguityNotice = nil
             // A Not in Database brand opens straight to empty manual fields.
             if message == DrinkPhotoMatcher.unrecordedBrandMessage { manualName = ""; typedMg = "" }
         }
@@ -378,15 +490,34 @@ public struct DrinkPhotoConfirmation: Equatable, Sendable {
         }.joined(separator: " ")
     }
 
+    /// Compact provenance, variant/market, and serving line for candidate rows.
+    public static func candidateDetail(for candidate: DrinkPhotoMatcher.Candidate, db: CaffeineDatabase) -> String {
+        var parts: [String] = []
+        if candidate.reason == .barcode { parts.append("Barcode match") }
+        if let source = db.source(for: candidate.entry) {
+            parts.append(source.shortName)
+        }
+        if let variantMarket = candidate.entry.variantMarketLabel {
+            parts.append(variantMarket)
+        }
+        if candidate.entry.servings.count == 1, let serving = candidate.entry.servings.first {
+            parts.append("\(titleCase(serving.label)) · \(serving.mg) mg")
+        } else if candidate.entry.servings.count > 1 {
+            parts.append("\(candidate.entry.servings.count) sizes")
+        }
+        return parts.joined(separator: " · ")
+    }
+
     /// Everything behind the (i) button under the amount: where this amount
     /// came from ("Source: …"), then the database source's credit and links.
     /// The card itself shows only the button. `nil` when there's nothing yet.
     public func sourceInfo(db: CaffeineDatabase) -> CaffeineDatabase.Credit? {
         let amountLine = amount(db: db).map { "Source: " + $0.provenance }
         let credit = entry.flatMap { db.credit(for: $0) }
+        let variantLine = entry?.variantMarketLabel.map { "Variant: \($0)" }
         guard amountLine != nil || credit != nil else { return nil }
         return CaffeineDatabase.Credit(title: CaffeineDatabase.creditTitle,
-                                       lines: [amountLine].compactMap { $0 } + (credit?.lines ?? []),
+                                       lines: [amountLine].compactMap { $0 } + (credit?.lines ?? []) + [variantLine].compactMap { $0 },
                                        links: credit?.links ?? [])
     }
 
@@ -401,7 +532,7 @@ public struct DrinkPhotoConfirmation: Equatable, Sendable {
             if let noMatchMessage, candidates.isEmpty { return noMatchMessage }
             return "Which drink is this? Pick the closest match."
         }
-        if let typedMg, amount(db: db) == nil {
+        if typedMg != nil, amount(db: db) == nil {
             return "Enter a whole amount between 1 and 1999 mg."
         }
         if serving == nil, typedMg == nil { return "What size was it? Pick a serving." }

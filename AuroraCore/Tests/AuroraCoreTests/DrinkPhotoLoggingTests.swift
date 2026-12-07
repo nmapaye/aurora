@@ -20,7 +20,8 @@ import Testing
             #expect(db.source(for: entry) != nil)
             // USDA records carry their FDC id; maker records their own https page and date.
             if entry.source == "manufacturer" {
-                #expect(entry.fdcId == nil && entry.url?.hasPrefix("https://") == true && entry.retrieved == "2026-11-10")
+                #expect(entry.fdcId == nil && entry.url?.hasPrefix("https://") == true)
+                #expect(entry.retrieved?.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil)
             } else {
                 #expect(entry.fdcId != nil)
             }
