@@ -1,0 +1,352 @@
+import Foundation
+import Testing
+@testable import AuroraCore
+
+@Suite struct CaffeinePharmacokineticsTests {
+    static let zones = ["UTC", "America/Los_Angeles"]
+    let la = TimeZone(identifier: "America/Los_Angeles")!
+    let utc = TimeZone(identifier: "UTC")!
+
+    private func instant(in zone: TimeZone, _ y: Int, _ m: Int, _ d: Int, _ h: Int, _ mi: Int = 0) -> Millis {
+        guard case .exact(let ms) = CutoffScenario.resolve(.init(year: y, month: m, day: d, hour: h, minute: mi), in: zone) else {
+            Issue.record("Expected exact instant for \(y)-\(m)-\(d) \(h):\(mi) in \(zone.identifier)")
+            return 0
+        }
+        return ms
+    }
+
+    // MARK: - 1. Future vs Measured Ablation
+
+    @Test(arguments: zones)
+    func futureDosesUnfinishedSleepAndFutureReactionsAreExcluded(zoneID: String) {
+        let tz = TimeZone(identifier: zoneID)!
+        let clock = LocalClock(timeZone: tz)
+        let now = instant(in: tz, 2026, 11, 16, 15, 0)
+
+        var measuredState = AppState()
+        measuredState.prefs.plannedBedtimeMinute = 23 * 60
+        measuredState.doses = [
+            Dose(id: "manual:1", timestamp: now - 4 * hourMs, mg: 150, source: "Drip"),
+            Dose(id: "healthkit:caffeine:h1", timestamp: now - hourMs, mg: 80, source: "Espresso"),
+        ]
+        measuredState.sleeps = [
+            SleepSession(id: "manual:sleep:1", start: now - 16 * hourMs, end: now - 8 * hourMs),
+        ]
+        measuredState.vigilanceSessions = [
+            VigilanceSession(
+                id: "vig-past", startedAt: now - 2 * hourMs, completedAt: now - 2 * hourMs + 30_000,
+                durationMs: 30_000, trialCount: 8, validReactionCount: 8, falseStartCount: 0, lapseCount: 0,
+                medianReactionMs: 265, meanReactionMs: 270, fastestReactionMs: 220, reactionStdDevMs: 20,
+                score: 86, rating: .steady, protocolVersion: 2
+            ),
+        ]
+
+        var withFutureState = measuredState
+        withFutureState.doses.append(Dose(id: "manual:future", timestamp: now + 2 * hourMs, mg: 300, source: "Bang"))
+        withFutureState.sleeps.append(SleepSession(id: "manual:sleep:ongoing", start: now - 30 * minuteMs, end: now + 30 * minuteMs))
+        withFutureState.vigilanceSessions.append(
+            VigilanceSession(
+                id: "vig-future", startedAt: now + hourMs, completedAt: now + hourMs + 30_000,
+                durationMs: 30_000, trialCount: 8, validReactionCount: 8, falseStartCount: 0, lapseCount: 0,
+                medianReactionMs: 400, meanReactionMs: 410, fastestReactionMs: 320, reactionStdDevMs: 40,
+                score: 40, rating: .sluggish, protocolVersion: 2
+            )
+        )
+
+        let baseline = CaffeineTimeline.build(state: measuredState, now: now, clock: clock)
+        let ablated = CaffeineTimeline.build(state: withFutureState, now: now, clock: clock)
+
+        #expect(ablated.points == baseline.points)
+        #expect(ablated.bedtimeEstimate == baseline.bedtimeEstimate)
+        #expect(ablated.drinkMarkers == baseline.drinkMarkers)
+        #expect(ablated.sleepMarkers == baseline.sleepMarkers)
+        #expect(ablated.reactionMarkers == baseline.reactionMarkers)
+        #expect(ablated.modelDetails.provenance.excludedFutureDoseCount == 1)
+        #expect(ablated.modelDetails.provenance.manualDoseCount == 1)
+        #expect(ablated.modelDetails.provenance.healthDoseCount == 1)
+    }
+
+    // MARK: - 2. Missing Bedtime & Bedtime Resolution
+
+    @Test(arguments: zones)
+    func missingBedtimeNeverInventsDefaultAndExplicitOverridesRecentSleep(zoneID: String) {
+        let tz = TimeZone(identifier: zoneID)!
+        let clock = LocalClock(timeZone: tz)
+        let now = instant(in: tz, 2026, 11, 16, 16, 0)
+
+        var state = AppState()
+        state.doses = [Dose(id: "m1", timestamp: now - 2 * hourMs, mg: 100)]
+        // Only 2 recorded nights (< 3 minimum): bedtime must stay unset.
+        state.sleeps = [
+            SleepSession(id: "manual:sleep:1", start: instant(in: tz, 2026, 11, 14, 23, 0), end: instant(in: tz, 2026, 11, 15, 7, 0)),
+            SleepSession(id: "manual:sleep:2", start: instant(in: tz, 2026, 11, 15, 23, 20), end: instant(in: tz, 2026, 11, 16, 7, 0)),
+        ]
+
+        let unsetTimeline = CaffeineTimeline.build(state: state, now: now, clock: clock)
+        #expect(unsetTimeline.bedtimeResolution == .unset)
+        #expect(unsetTimeline.bedtimeEstimate == nil)
+        #expect(unsetTimeline.modelDetails.provenance.bedtimeSource == "No bedtime set")
+
+        // Adding a 3rd qualifying night resolves recent sleep start (median 23:20).
+        state.sleeps.append(
+            SleepSession(id: "manual:sleep:3", start: instant(in: tz, 2026, 11, 13, 23, 30), end: instant(in: tz, 2026, 11, 14, 7, 0))
+        )
+        let recentTimeline = CaffeineTimeline.build(state: state, now: now, clock: clock)
+        #expect(recentTimeline.bedtimeResolution == .resolved(PlannedBedtime(
+            at: instant(in: tz, 2026, 11, 16, 23, 20),
+            minuteOfDay: 23 * 60 + 20,
+            source: .recentSleepStart,
+            recordedNights: 3
+        )))
+        #expect(recentTimeline.bedtimeEstimate != nil)
+
+        // Explicit planned bedtime overrides recent sleep start, and clearing falls back cleanly.
+        state.prefs.plannedBedtimeMinute = 22 * 60 + 15
+        let selectedSummary = CaffeineTimeline.bedtimeSummary(state: state, now: now, clock: clock)
+        #expect(selectedSummary.bedtimeResolution == .resolved(PlannedBedtime(
+            at: instant(in: tz, 2026, 11, 16, 22, 15),
+            minuteOfDay: 22 * 60 + 15,
+            source: .selected,
+            recordedNights: nil
+        )))
+        state.prefs.plannedBedtimeMinute = nil
+        let clearedSummary = CaffeineTimeline.bedtimeSummary(state: state, now: now, clock: clock)
+        #expect(clearedSummary.bedtimeResolution.resolvedBedtime?.source == .recentSleepStart)
+    }
+
+    // MARK: - 3. Cross-Midnight & DST Invariants
+
+    @Test func dstSkippedRepeatedAndCrossMidnightBedtime() {
+        let clock = LocalClock(timeZone: la)
+
+        // Spring forward: March 8, 2026 02:30 AM does not exist in America/Los_Angeles.
+        let springNow = instant(in: la, 2026, 3, 8, 0, 30)
+        var springState = AppState()
+        springState.prefs.plannedBedtimeMinute = 2 * 60 + 30
+        let springTimeline = CaffeineTimeline.build(state: springState, now: springNow, clock: clock)
+        #expect(springTimeline.bedtimeResolution == .skipped(minuteOfDay: 150, source: .selected))
+        #expect(springTimeline.bedtimeEstimate == nil)
+
+        // Fall back: Nov 1, 2026 01:30 AM happens twice; never guessed, and both instants differ by 1 real hour.
+        let fallNow = instant(in: la, 2026, 11, 1, 0, 30)
+        var fallState = AppState()
+        fallState.prefs.plannedBedtimeMinute = 90
+        fallState.doses = [Dose(id: "d1", timestamp: instant(in: la, 2026, 10, 31, 20, 0), mg: 100)]
+        let unresolved = CaffeineTimeline.build(state: fallState, now: fallNow, clock: clock)
+        guard case .repeated(let minute, let first, let second, .selected) = unresolved.bedtimeResolution else {
+            Issue.record("Expected repeated bedtime, got \(unresolved.bedtimeResolution)")
+            return
+        }
+        #expect(minute == 90 && second - first == hourMs)
+        #expect(unresolved.bedtimeEstimate == nil)
+
+        let firstChoice = CaffeineTimeline.build(state: fallState, now: fallNow, clock: clock, bedtimeOccurrence: .first)
+        let secondChoice = CaffeineTimeline.build(state: fallState, now: fallNow, clock: clock, bedtimeOccurrence: .second)
+        let firstMg = firstChoice.bedtimeEstimate?.estimatedMg ?? 0
+        let secondMg = secondChoice.bedtimeEstimate?.estimatedMg ?? 0
+        #expect(abs(firstMg - 100 * pow(0.5, 5.5 / 5.0)) < 1e-9)
+        #expect(abs(secondMg - 100 * pow(0.5, 6.5 / 5.0)) < 1e-9)
+        #expect(secondMg < firstMg)
+
+        // Cross-midnight bedtime (12:30 AM from 10:00 AM) resolves to next day and is included in timeline window.
+        let morning = instant(in: la, 2026, 11, 16, 10, 0)
+        var crossState = AppState()
+        crossState.prefs.plannedBedtimeMinute = 30
+        crossState.doses = [Dose(id: "d2", timestamp: morning - hourMs, mg: 95)]
+        let crossTimeline = CaffeineTimeline.build(state: crossState, now: morning, clock: clock)
+        let crossBed = instant(in: la, 2026, 11, 17, 0, 30)
+        #expect(crossTimeline.bedtimeResolution.resolvedBedtime?.at == crossBed)
+        #expect(crossTimeline.windowEnd >= crossBed)
+        #expect(crossTimeline.points.contains { $0.t == crossBed })
+    }
+
+    // MARK: - 4. Stacking / Linear Superposition & Permutation Invariance
+
+    @Test(arguments: [false, true])
+    func stackingSuperpositionAndOrderInvariance(useRamp: Bool) throws {
+        let clock = LocalClock(timeZone: utc)
+        let now = instant(in: utc, 2026, 11, 16, 14, 0)
+        let doseA = Dose(id: "a", timestamp: now - 3 * hourMs, mg: 95)
+        let doseB = Dose(id: "b", timestamp: now - 45 * minuteMs, mg: 150)
+
+        var stateA = AppState()
+        stateA.prefs.gradualCaffeineOnset = useRamp
+        stateA.prefs.plannedBedtimeMinute = 23 * 60
+        stateA.doses = [doseA]
+
+        var stateB = stateA
+        stateB.doses = [doseB]
+
+        var stateAB = stateA
+        stateAB.doses = [doseA, doseB]
+
+        var stateBA = stateA
+        stateBA.doses = [doseB, doseA]
+
+        let tlA = CaffeineTimeline.build(state: stateA, now: now, clock: clock)
+        let tlB = CaffeineTimeline.build(state: stateB, now: now, clock: clock)
+        let tlAB = CaffeineTimeline.build(state: stateAB, now: now, clock: clock)
+        let tlBA = CaffeineTimeline.build(state: stateBA, now: now, clock: clock)
+
+        #expect(tlAB.points.count == tlBA.points.count)
+        for (pAB, pBA) in zip(tlAB.points, tlBA.points) {
+            #expect(pAB.t == pBA.t)
+            #expect(abs(pAB.estimatedMg - pBA.estimatedMg) < 1e-9)
+        }
+        // Check superposition at every timestamp in tlAB (grid + dose + peak instants).
+        for p in tlAB.points {
+            if let aVal = tlA.points.first(where: { $0.t == p.t })?.estimatedMg,
+               let bVal = tlB.points.first(where: { $0.t == p.t })?.estimatedMg {
+                #expect(abs(p.estimatedMg - (aVal + bVal)) < 1e-9)
+            }
+            let directA = Caffeine.activeMg(at: p.t, doses: [doseA], halfLifeHours: stateA.prefs.halfLife, useAbsorptionRamp: useRamp)
+            let directB = Caffeine.activeMg(at: p.t, doses: [doseB], halfLifeHours: stateA.prefs.halfLife, useAbsorptionRamp: useRamp)
+            #expect(abs(p.estimatedMg - (directA + directB)) < 1e-9)
+        }
+        let sumBed = (tlA.bedtimeEstimate?.estimatedMg ?? -1) + (tlB.bedtimeEstimate?.estimatedMg ?? -1)
+        #expect(abs((tlAB.bedtimeEstimate?.estimatedMg ?? 0) - sumBed) < 1e-9)
+    }
+
+    // MARK: - 5. No-Dose Invariants
+
+    @Test func noDoseNeverRendersAsZeroMg() {
+        let clock = LocalClock(timeZone: la)
+        let now = instant(in: la, 2026, 11, 16, 16, 0)
+        var state = AppState()
+        state.prefs.plannedBedtimeMinute = 23 * 60
+
+        let tl = CaffeineTimeline.build(state: state, now: now, clock: clock)
+        #expect(!tl.points.isEmpty)
+        #expect(tl.points.allSatisfy { $0.isNoRecord && $0.valueText == "No record" && $0.displayMg == nil })
+        #expect(tl.bedtimeEstimate?.isNoRecord == true)
+        #expect(tl.bedtimeEstimate?.valueText == "No record")
+
+        let summary = CaffeineTimeline.bedtimeSummary(state: state, now: now, clock: clock)
+        #expect(summary.activeNowText == "No record")
+        #expect(summary.bedtimeEstimate?.valueText == "No record")
+    }
+
+    // MARK: - 6. Half-Life, Onset Ramp, Sensitivity & Invalid Input Invariants
+
+    @Test func halfLifeExactDecayAndSensitivityOrdering() throws {
+        let clock = LocalClock(timeZone: utc)
+        let doseAt = instant(in: utc, 2026, 11, 16, 8, 0)
+        let now = doseAt + 5 * hourMs
+
+        var state = AppState()
+        state.prefs.halfLife = 5.0
+        state.prefs.plannedBedtimeMinute = 23 * 60 // 15 hours = 3 half-lives after 8:00
+        state.doses = [Dose(id: "m1", timestamp: doseAt, mg: 200)]
+
+        let tl = CaffeineTimeline.build(state: state, now: now, clock: clock)
+        // At 1 half-life (now = 13:00): exactly 100 mg; at 3 half-lives (23:00): exactly 25 mg.
+        #expect(abs(tl.points[tl.currentIndex].estimatedMg - 100.0) < 1e-9)
+        let bed = try #require(tl.bedtimeEstimate)
+        #expect(abs(bed.estimatedMg - 25.0) < 1e-9)
+
+        // Sensitivity invariants: faster <= estimate <= slower strictly after dose, equal at dose.
+        let sens = try #require(tl.modelDetails.sensitivity)
+        #expect(sens.fasterHalfLifeHours == 3.5 && sens.slowerHalfLifeHours == 7.0)
+        for point in tl.points where point.t > doseAt {
+            let faster = try #require(point.fasterMg)
+            let slower = try #require(point.slowerMg)
+            #expect(faster <= point.estimatedMg + 1e-12 && point.estimatedMg <= slower + 1e-12)
+        }
+        let atDose = try #require(tl.points.first { $0.t == doseAt })
+        #expect(atDose.fasterMg == atDose.estimatedMg && atDose.slowerMg == atDose.estimatedMg)
+
+        // Gradual onset ramp starts at 0, peaks at peakAbsorptionMinutes, and stays <= instant curve.
+        state.prefs.gradualCaffeineOnset = true
+        let rampTL = CaffeineTimeline.build(state: state, now: now, clock: clock)
+        let peakAt = doseAt + Caffeine.peakAbsorptionMinutes(halfLifeHours: 5.0) * minuteMs
+        let rampAtDose = try #require(rampTL.points.first { $0.t == doseAt })
+        let rampAtPeak = try #require(rampTL.points.first { abs($0.t - peakAt) < 1.0 })
+        #expect(rampAtDose.estimatedMg == 0)
+        #expect(rampAtPeak.estimatedMg > 170 && rampAtPeak.estimatedMg < 200)
+        #expect(rampTL.modelDetails.modelVersion == CaffeineModelDetails.gradualOnsetModelVersion)
+
+        // Invalid half-life never traps or produces NaN.
+        for bad in [0.0, -3.0, .nan, .infinity] {
+            var badState = state
+            badState.prefs.halfLife = bad
+            let badTL = CaffeineTimeline.build(state: badState, now: now, clock: clock)
+            #expect(badTL.points.isEmpty && badTL.bedtimeEstimate == nil)
+            #expect(!badTL.modelDetails.hasValidHalfLife && badTL.modelDetails.sensitivity == nil)
+        }
+    }
+
+    // MARK: - 7. Observed Markers Stay Strictly Separate from PK
+
+    @Test func observedSleepAndReactionTestsDoNotAlterCaffeineModel() {
+        let clock = LocalClock(timeZone: la)
+        let now = instant(in: la, 2026, 11, 16, 16, 0)
+        var base = AppState()
+        base.prefs.halfLife = 5.0
+        base.prefs.plannedBedtimeMinute = 23 * 60
+        base.doses = [Dose(id: "d1", timestamp: now - 3 * hourMs, mg: 120, source: "Coffee")]
+
+        var withObserved = base
+        withObserved.sleeps = [
+            SleepSession(id: "healthkit:sleep:sample:1", start: now - 15 * hourMs, end: now - 7 * hourMs),
+        ]
+        withObserved.vigilanceSessions = [
+            VigilanceSession(
+                id: "vig-1", startedAt: now - hourMs, completedAt: now - hourMs + 30_000,
+                durationMs: 30_000, trialCount: 8, validReactionCount: 8, falseStartCount: 0, lapseCount: 0,
+                medianReactionMs: 320, meanReactionMs: 325, fastestReactionMs: 250, reactionStdDevMs: 25,
+                score: 64, rating: .steady, protocolVersion: 2
+            ),
+        ]
+
+        let tlBase = CaffeineTimeline.build(state: base, now: now, clock: clock)
+        let tlObserved = CaffeineTimeline.build(state: withObserved, now: now, clock: clock)
+
+        #expect(tlObserved.points == tlBase.points)
+        #expect(tlObserved.bedtimeEstimate == tlBase.bedtimeEstimate)
+        #expect(tlObserved.modelDetails.halfLifeHours == 5.0)
+        #expect(tlObserved.sleepMarkers.count == 1)
+        #expect(tlObserved.reactionMarkers.count == 1)
+        #expect(tlObserved.reactionMarkers.first?.score == 64)
+        #expect(withObserved.prefs.halfLife == 5.0)
+    }
+
+    // MARK: - 8. Citations, CopyRules & Codable Compatibility
+
+    @Test func modelDetailsCitationsCopyRulesAndCodableRoundTrip() throws {
+        let clock = LocalClock(timeZone: la)
+        let now = instant(in: la, 2026, 11, 16, 15, 0)
+        var state = AppState()
+        state.prefs.plannedBedtimeMinute = 22 * 60 + 30
+        state.doses = [Dose(id: "demo:1", timestamp: now - hourMs, mg: 95, source: "Drip")]
+        state.sleeps = [SleepSession(id: "manual:sleep:1", start: now - 14 * hourMs, end: now - 7 * hourMs)]
+
+        let snapshot = EnergySnapshot.capture(state: state, now: now, clock: clock, includeProjection: true)
+        let timeline = try #require(snapshot.caffeineTimeline)
+        #expect(timeline.includesSample)
+        #expect(timeline.modelDetails.schemaVersion == 1)
+        let citationIDs = Set(timeline.modelDetails.assumptions.flatMap(\.citations).map(\.id))
+        #expect(citationIDs == ["blanchard-sawers-1983", "liguori-1997", "grzegorzewski-2022"])
+
+        let allText = [
+            timeline.modelDetails.estimateNotice,
+            CaffeineModelDetails.illustrativeSensitivityNotice,
+            timeline.modelDetails.provenance.halfLifeSource,
+            timeline.modelDetails.provenance.absorptionMode,
+            timeline.modelDetails.provenance.bedtimeSource,
+        ] + timeline.modelDetails.assumptions.flatMap { [$0.title, $0.summary, $0.limit] + $0.citations.map(\.fullCitation) }
+        for line in allText {
+            #expect(CopyRules.violations(in: line).isEmpty, "CopyRules violation: \(line)")
+        }
+
+        // Snapshot & Prefs round-trip; Prefs.defaults omits plannedBedtimeMinute.
+        let encodedSnapshot = try JSONEncoder().encode(snapshot)
+        let decodedSnapshot = try JSONDecoder().decode(EnergySnapshot.self, from: encodedSnapshot)
+        #expect(decodedSnapshot == snapshot)
+
+        let defaultPrefsJSON = String(decoding: try JSONEncoder().encode(Prefs.defaults), as: UTF8.self)
+        #expect(!defaultPrefsJSON.contains("plannedBedtimeMinute"))
+        let encodedState = try JSONEncoder().encode(state)
+        let decodedState = try JSONDecoder().decode(AppState.self, from: encodedState)
+        #expect(decodedState.prefs.plannedBedtimeMinute == 22 * 60 + 30)
+    }
+}
