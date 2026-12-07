@@ -21,7 +21,32 @@ struct DesignGalleryView: View {
     @State private var showSetup = false
     @State private var welcome: WelcomeFixture?
     @State private var cutoffFixture = CutoffFixture.feasible
+    @State private var showModelDetails = false
+    @State private var photoPreview: PhotoPreviewFixture?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    enum PhotoPreviewFixture: String, CaseIterable, Identifiable {
+        case redBullExact = "Red Bull 8.4 oz"
+        case redBullAmbiguous = "Red Bull (no size)"
+        case cocaColaEU = "Coca-Cola 330 mL EU"
+        var id: String {
+            switch self {
+            case .redBullExact: "redBullExact"
+            case .redBullAmbiguous: "redBullAmbiguous"
+            case .cocaColaEU: "cocaColaEU"
+            }
+        }
+        var observation: DrinkPhotoObservation {
+            switch self {
+            case .redBullExact:
+                DrinkPhotoObservation(recognizedText: ["Red Bull", "ENERGY DRINK", "8.4 FL OZ (250 mL)"])
+            case .redBullAmbiguous:
+                DrinkPhotoObservation(recognizedText: ["Red Bull", "ENERGY DRINK"])
+            case .cocaColaEU:
+                DrinkPhotoObservation(recognizedText: ["COCA-COLA", "330 mL", "EU"])
+            }
+        }
+    }
     private let kinds: [AssistantCard.Kind] = [.caffeineDraft, .sleepDraft, .energy, .energyProjection, .energyCheckIn, .cutoffScenario, .trends, .calendar, .reaction, .history, .exports, .briefing, .reminders, .clarification, .welcome, .capabilities, .repeatDrink, .receipt]
     private let energyKinds: Set<AssistantCard.Kind> = [.energy, .energyProjection, .energyCheckIn]
 
@@ -121,6 +146,7 @@ struct DesignGalleryView: View {
                         Text(failure).font(.footnote).foregroundStyle(Palette.destructive)
                     }
                     healthChoices
+                    caffeineTimelineAndPhotoFixtures
                     onboarding
                     MotionFixtures()
                     tokens
@@ -139,6 +165,12 @@ struct DesignGalleryView: View {
             HealthConnectionView()
                 .environment(fixtureApp)
                 .dynamicTypeSize(healthAtAccessibilitySize ? .accessibility5 : .large)
+        }
+        .sheet(isPresented: $showModelDetails) {
+            CaffeineModelDetailsSheet()
+        }
+        .sheet(item: $photoPreview) { fixture in
+            DrinkPhotoSheet(previewObservation: fixture.observation)
         }
         .task {
             fixtureApp.load(); fixtureApp.loadSampleData()
@@ -181,6 +213,25 @@ struct DesignGalleryView: View {
             Button("Show Health choices") { showHealthChoices = true }
                 .buttonStyle(.auroraSecondary)
                 .accessibilityIdentifier("gallery-health-choices")
+        }
+    }
+
+    private var caffeineTimelineAndPhotoFixtures: some View {
+        VStack(alignment: .leading, spacing: Metrics.sm) {
+            Text("Caffeine timeline & photo fixtures").font(.title2)
+            BedtimeCaffeineSummaryCard(
+                onOpenDetails: { showModelDetails = true },
+                onOpenTimeline: { kind = .energyProjection }
+            )
+            .accessibilityIdentifier("gallery-bedtime-summary")
+            Button("Show caffeine model details") { showModelDetails = true }
+                .buttonStyle(.auroraSecondary)
+                .accessibilityIdentifier("gallery-model-details")
+            ForEach(PhotoPreviewFixture.allCases) { fixture in
+                Button("Photo review · \(fixture.rawValue)") { photoPreview = fixture }
+                    .buttonStyle(.auroraSecondary)
+                    .accessibilityIdentifier("gallery-photo-\(fixture.id)")
+            }
         }
     }
 
@@ -330,9 +381,30 @@ extension DesignGalleryView {
     /// Made-up manual records for the populated and stale fixtures.
     @MainActor private func seedSyntheticEnergyRecords() {
         let now = AppModel.currentMillis()
-        fixtureApp.addManualSleep(.init(start: now - 11 * hourMs, end: now - 4 * hourMs, note: "Synthetic fixture"))
+        for nightOffset in 0..<3 {
+            let offset = Double(nightOffset) * dayMs
+            fixtureApp.addManualSleep(.init(start: now - offset - 11 * hourMs, end: now - offset - 4 * hourMs, note: "Synthetic fixture"))
+        }
         _ = fixtureApp.addCustomDose(.init(mg: "95", source: "Drip", timestamp: now - 3 * hourMs, note: "Synthetic fixture"))
-        _ = fixtureApp.addCustomDose(.init(mg: "60", source: "Tea", timestamp: now - 90 * minuteMs, note: "Synthetic fixture"))
+        _ = fixtureApp.addCustomDose(.init(mg: "63", source: "Espresso", timestamp: now - 90 * minuteMs, note: "Synthetic fixture"))
+        fixtureApp.saveReactionTest(VigilanceSession(
+            id: "gallery:vigilance:1",
+            startedAt: now - 2 * hourMs - 30_000,
+            completedAt: now - 2 * hourMs,
+            durationMs: 30_000,
+            trialCount: 8,
+            validReactionCount: 8,
+            falseStartCount: 0,
+            lapseCount: 0,
+            medianReactionMs: 285,
+            meanReactionMs: 292,
+            fastestReactionMs: 248,
+            reactionStdDevMs: 28,
+            score: 84,
+            rating: .steady,
+            protocolVersion: 2,
+            input: .touch
+        ))
         fixtureApp.addEnergyCheckIn(.init(id: RecordID.newEnergyCheckInID(now: now - hourMs), recordedAt: now - hourMs, rating: 3, note: "Synthetic fixture"))
     }
 }

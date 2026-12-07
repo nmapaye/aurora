@@ -26,6 +26,7 @@ struct AssistantCardView: View {
     /// Set when this card turns Saved while on screen, for the save moment.
     @State private var justSaved = false
     @State private var editingWakeReminders = false
+    @State private var showModelDetails = false
 
     private enum CardField: Hashable { case amount, source, note, search }
 
@@ -65,6 +66,7 @@ struct AssistantCardView: View {
                 halfLifeHours: app.state.prefs.halfLife))
         }
         .sheet(item: $editingSleep, content: sleepEditor)
+        .sheet(isPresented: $showModelDetails) { CaffeineModelDetailsSheet() }
     }
 
     /// The number pad has no return key; Done ends editing so the rest of
@@ -500,7 +502,13 @@ struct AssistantCardView: View {
     @ViewBuilder private var projection: some View {
         if let energy = card.energy, let projection = energy.projection, !projection.points.isEmpty {
             if let line = card.projectionStatusLine { Text(line).font(.footnote).foregroundStyle(Palette.destructive) }
-            let chart = EnergyTimelineChart(snapshot: energy, projection: projection, text: snapshotText, timeZone: snapshotClock.timeZone)
+            let chart = EnergyTimelineChart(
+                snapshot: energy,
+                projection: projection,
+                text: snapshotText,
+                timeZone: snapshotClock.timeZone,
+                onOpenModelDetails: { showModelDetails = true }
+            )
             chart
             if let outlook = energy.outlook { EnergyOutlookView(outlook: outlook, text: snapshotText) }
             CardDisclosure(title: "What’s recorded in this window") { chart.observations.padding(.top, Metrics.xs) }

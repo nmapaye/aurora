@@ -150,4 +150,73 @@ final class UIReviewCaptureUITests: XCTestCase {
 
     func testSettingsDefault() { label = "default"; settings([]) }
     func testSettingsLargest() { label = "largest"; settings(Self.largest) }
+
+    // MARK: Caffeine timeline, bedtime card, model details & photo review fixtures
+
+    private func caffeineTimelineAndPhoto(_ extra: [String]) {
+        launch(["-AuroraDesignGallery", "-AuroraGalleryExperience", "energyProjection"] + extra)
+        if app.navigationBars["Aurora Design Gallery"].waitForExistence(timeout: 15) {
+            let curve = app.otherElements["assistant-energy-curve"]
+            if curve.waitForExistence(timeout: 8) {
+                for _ in 0..<6 where curve.frame.minY > app.windows.firstMatch.frame.height * 0.45 { app.swipeUp() }
+                settle(); capture("timeline · caffeine mode")
+                let toggle = app.switches["timeline-sensitivity-toggle"]
+                if toggle.waitForExistence(timeout: 3) {
+                    if !toggle.isHittable { app.swipeUp() }
+                    if toggle.isHittable { toggle.tap(); settle(); capture("timeline · sensitivity reference") }
+                }
+                let picker = app.segmentedControls["timeline-mode-picker"]
+                if picker.exists, picker.buttons["Alertness"].exists {
+                    picker.buttons["Alertness"].tap()
+                    settle(); capture("timeline · alertness mode")
+                }
+            }
+
+            let detailsBtn = app.buttons["gallery-model-details"]
+            for _ in 0..<10 where !detailsBtn.isHittable { app.swipeUp() }
+            if detailsBtn.isHittable {
+                detailsBtn.tap()
+                if app.navigationBars["Caffeine model"].waitForExistence(timeout: 6) {
+                    let sheetToggle = app.switches["model-details-sensitivity-toggle"]
+                    if sheetToggle.exists { sheetToggle.tap() }
+                    settle(); capture("model details · top")
+                    app.swipeUp(); settle(); capture("model details · assumptions and sources")
+                    app.buttons["model-details-done"].tap()
+                }
+            }
+
+            let exactPhoto = app.buttons["gallery-photo-redBullExact"]
+            for _ in 0..<10 where !exactPhoto.isHittable { app.swipeUp() }
+            if exactPhoto.isHittable {
+                exactPhoto.tap()
+                if app.navigationBars["Log from Photo"].waitForExistence(timeout: 6) {
+                    settle(); capture("photo review · red bull 8.4oz")
+                    app.buttons["photo-log-cancel"].tap()
+                }
+            }
+
+            let ambigPhoto = app.buttons["gallery-photo-redBullAmbiguous"]
+            for _ in 0..<6 where !ambigPhoto.isHittable { app.swipeUp() }
+            if ambigPhoto.isHittable {
+                ambigPhoto.tap()
+                if app.navigationBars["Log from Photo"].waitForExistence(timeout: 6) {
+                    settle(); capture("photo review · red bull ambiguous")
+                    app.buttons["photo-log-cancel"].tap()
+                }
+            }
+        }
+        app.terminate()
+
+        launch(["-AuroraUITestReset"] + extra)
+        tap(app.buttons["onboarding-skip-story"], timeout: 12)
+        tap(app.buttons["setup-skip-all"])
+        tap(app.buttons["setup-finish"])
+        if app.buttons["bedtime-caffeine-details"].waitForExistence(timeout: 10) {
+            settle(); capture("main screen · bedtime caffeine summary")
+        }
+        app.terminate()
+    }
+
+    func testCaffeineTimelineDefault() { label = "default"; caffeineTimelineAndPhoto([]) }
+    func testCaffeineTimelineLargest() { label = "largest"; caffeineTimelineAndPhoto(Self.largest) }
 }

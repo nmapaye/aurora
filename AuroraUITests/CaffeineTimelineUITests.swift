@@ -1,0 +1,87 @@
+import XCTest
+
+/// End-to-end UI tests for Aurora's main-screen bedtime caffeine summary,
+/// model details sheet, extended 24-hour chart, and photo matching review sheet.
+final class CaffeineTimelineUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    private func launchConversation() {
+        app = XCUIApplication()
+        app.launchArguments = ["-AuroraUITestReset"]
+        app.launch()
+        if app.buttons["onboarding-skip-story"].waitForExistence(timeout: 12) {
+            app.buttons["onboarding-skip-story"].tap()
+        }
+        if app.buttons["setup-skip-all"].waitForExistence(timeout: 8) {
+            app.buttons["setup-skip-all"].tap()
+        }
+        if app.buttons["setup-finish"].waitForExistence(timeout: 8) {
+            app.buttons["setup-finish"].tap()
+        }
+    }
+
+    func testMainScreenBedtimeCardAndModelDetailsSheet() {
+        launchConversation()
+        let detailsButton = app.buttons["bedtime-caffeine-details"]
+        XCTAssertTrue(detailsButton.waitForExistence(timeout: 10))
+        detailsButton.tap()
+
+        XCTAssertTrue(app.navigationBars["Caffeine model"].waitForExistence(timeout: 8))
+        let toggle = app.switches["model-details-sensitivity-toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
+
+        let saveBedtime = app.buttons["model-details-save-bedtime"]
+        for _ in 0..<5 where !saveBedtime.isHittable { app.swipeUp() }
+        XCTAssertTrue(saveBedtime.exists)
+        saveBedtime.tap()
+
+        for _ in 0..<6 where !app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'Grzegorzewski'")).firstMatch.exists {
+            app.swipeUp()
+        }
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'Grzegorzewski'")).firstMatch.exists)
+
+        app.buttons["model-details-done"].tap()
+        XCTAssertTrue(detailsButton.waitForExistence(timeout: 5))
+    }
+
+    func testGalleryExtendedTimelineAndPhotoFixtures() {
+        app = XCUIApplication()
+        app.launchArguments = ["-AuroraDesignGallery", "-AuroraGalleryExperience", "energyProjection"]
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Aurora Design Gallery"].waitForExistence(timeout: 15))
+
+        let curve = app.otherElements["assistant-energy-curve"]
+        XCTAssertTrue(curve.waitForExistence(timeout: 8))
+        XCTAssertTrue(curve.label.contains("Modeled."))
+
+        let picker = app.segmentedControls["timeline-mode-picker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+
+        let bedtimeChip = app.buttons["timeline-bedtime-chip"]
+        if bedtimeChip.waitForExistence(timeout: 5) {
+            for _ in 0..<4 where !bedtimeChip.isHittable { app.swipeUp() }
+            bedtimeChip.tap()
+        }
+
+        let exactPhoto = app.buttons["gallery-photo-redBullExact"]
+        for _ in 0..<10 where !exactPhoto.isHittable { app.swipeUp() }
+        XCTAssertTrue(exactPhoto.exists)
+        exactPhoto.tap()
+        XCTAssertTrue(app.navigationBars["Log from Photo"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["photo-log-save"].isEnabled)
+        app.buttons["photo-log-cancel"].tap()
+
+        let ambigPhoto = app.buttons["gallery-photo-redBullAmbiguous"]
+        for _ in 0..<6 where !ambigPhoto.isHittable { app.swipeUp() }
+        XCTAssertTrue(ambigPhoto.exists)
+        ambigPhoto.tap()
+        XCTAssertTrue(app.navigationBars["Log from Photo"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["photo-log-save"].isEnabled)
+        app.buttons["photo-log-cancel"].tap()
+    }
+}
