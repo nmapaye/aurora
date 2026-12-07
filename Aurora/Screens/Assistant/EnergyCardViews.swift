@@ -913,7 +913,7 @@ struct EnergyTimelineChart: View {
             }
             caffeineCurveMarks(singleCurve: singleCurve)
             caffeineMarkerMarks(tl, singleCurve: singleCurve)
-            caffeineSelectionMarks(tl, highlight: highlight)
+            caffeineSelectionMarks(tl, highlight: highlight, singleCurve: singleCurve)
         }
         .chartYScale(domain: 0...caffeineYMax)
         .chartXAxis {
@@ -923,7 +923,7 @@ struct EnergyTimelineChart: View {
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, count: 3) { _ in
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
                 AxisGridLine().foregroundStyle(Palette.separator)
                 AxisValueLabel()
             }
@@ -1052,7 +1052,11 @@ struct EnergyTimelineChart: View {
         }
     }
 
-    @ChartContentBuilder private func caffeineSelectionMarks(_ tl: CaffeineTimeline, highlight: Int) -> some ChartContent {
+    @ChartContentBuilder private func caffeineSelectionMarks(
+        _ tl: CaffeineTimeline,
+        highlight: Int,
+        singleCurve: CaffeineTimeline.DrinkCurve?
+    ) -> some ChartContent {
         RuleMark(x: .value("Now", date(tl.capturedAt)))
             .foregroundStyle(Style.now)
             .lineStyle(StrokeStyle(lineWidth: 1))
