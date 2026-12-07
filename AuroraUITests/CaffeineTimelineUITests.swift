@@ -58,6 +58,8 @@ final class CaffeineTimelineUITests: XCTestCase {
         let curve = app.otherElements["assistant-energy-curve"]
         XCTAssertTrue(curve.waitForExistence(timeout: 8))
         XCTAssertTrue(curve.label.contains("Modeled."))
+        // Default text size stays compact without rendering the AccessibilityXXXL summary block.
+        XCTAssertFalse(app.otherElements["timeline-accessible-summary"].exists)
 
         let picker = app.segmentedControls["timeline-mode-picker"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
@@ -126,6 +128,8 @@ final class CaffeineTimelineUITests: XCTestCase {
         let curve = app.otherElements["assistant-energy-curve"]
         XCTAssertTrue(curve.waitForExistence(timeout: 8))
         XCTAssertTrue(curve.label.contains("Modeled."))
+        // Default text size stays compact without rendering the AccessibilityXXXL summary block.
+        XCTAssertFalse(app.otherElements["timeline-accessible-summary"].exists)
         XCTAssertFalse(app.staticTexts["No score"].exists)
         XCTAssertTrue(app.buttons["timeline-set-bedtime"].exists)
 
@@ -143,5 +147,42 @@ final class CaffeineTimelineUITests: XCTestCase {
         picker.buttons["Alertness"].tap()
         XCTAssertFalse(app.staticTexts["No score"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["timeline-alertness-missing-sleep"].waitForExistence(timeout: 3))
+    }
+
+    func testGalleryTimelineAccessibilityXXXLKeepsCleanLayoutAndSummary() {
+        app = XCUIApplication()
+        app.launchArguments = [
+            "-AuroraDesignGallery",
+            "-AuroraGalleryExperience", "energyProjection",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ]
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Aurora Design Gallery"].waitForExistence(timeout: 15))
+
+        let curve = app.otherElements["assistant-energy-curve"]
+        XCTAssertTrue(curve.waitForExistence(timeout: 8))
+        XCTAssertTrue(curve.label.contains("Modeled."))
+
+        let summary = app.otherElements["timeline-accessible-summary"]
+        for _ in 0..<4 where !summary.exists { app.swipeUp() }
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertTrue(summary.staticTexts.containing(NSPredicate(format: "label CONTAINS '95 mg'")).firstMatch.exists)
+        XCTAssertTrue(summary.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Bedtime'")).firstMatch.exists)
+
+        let firstDrink = app.buttons["timeline-drink-0"]
+        for _ in 0..<4 where !firstDrink.isHittable { app.swipeUp() }
+        XCTAssertTrue(firstDrink.exists)
+        firstDrink.tap()
+        XCTAssertTrue(app.otherElements["timeline-selected-drink-summary"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["timeline-clear-drink-selection"].exists)
+        app.buttons["timeline-clear-drink-selection"].tap()
+
+        let picker = app.segmentedControls["timeline-mode-picker"]
+        for _ in 0..<6 where !picker.isHittable { app.swipeDown() }
+        if picker.exists, picker.buttons["Alertness"].exists {
+            picker.buttons["Alertness"].tap()
+            XCTAssertTrue(curve.label.contains("Modeled."))
+            XCTAssertTrue(summary.exists)
+        }
     }
 }

@@ -206,6 +206,9 @@ struct EnergyTimelineChart: View {
     @State private var showSensitivity = false
     @State private var selectedDrinkID: String?
     @Environment(\.isWideLayout) private var wide
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var isAccessibilityText: Bool { typeSize.isAccessibilitySize }
 
     private struct Run: Identifiable {
         let id: Int
@@ -342,7 +345,7 @@ struct EnergyTimelineChart: View {
                 selectedDrinkSummaryView(drinkCurve)
             }
             activeChart(highlight: index)
-                .frame(height: wide ? 240 : 180)
+                .frame(height: wide ? 240 : (isAccessibilityText ? 210 : 180))
                 .environment(\.timeZone, timeZone)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilitySummary)
@@ -357,9 +360,81 @@ struct EnergyTimelineChart: View {
                     selected = nil
                 }
                 .accessibilityIdentifier("assistant-energy-curve")
+            if isAccessibilityText { accessiblePlotSummary }
             if let timeline { quickJumpControls(timeline) }
             legend
         }
+    }
+
+    @ViewBuilder private var accessiblePlotSummary: some View {
+        let windowStartMs = mode == .caffeine ? (timeline?.windowStart ?? projection.capturedAt) : (projection.points.first?.t ?? projection.capturedAt)
+        let windowEndMs = mode == .caffeine ? (timeline?.windowEnd ?? projection.capturedAt) : (projection.points.last?.t ?? projection.capturedAt)
+        let nowLine: String = {
+            if mode == .caffeine, let tl = timeline {
+                if let singleCurve = selectedDrinkCurve {
+                    return "Selected drink now: \(formattedMgText(singleCurve.milestones.remainingAtNowMg))"
+                }
+                let cafNow = tl.points.indices.contains(tl.currentIndex)
+                    ? tl.points[tl.currentIndex].valueText
+                    : CaffeineAtTime.noRecordText
+                return "Now: \(cafNow)"
+            }
+            if let score = projection.current.modeledScore {
+                return "Now: Alertness \(score) of 100"
+            }
+            return "Now: Needs 3h+ sleep in prior 18h for alertness."
+        }()
+        VStack(alignment: .leading, spacing: Metrics.xxs) {
+            Text("Window: \(text.clockTime(windowStartMs)) – \(text.clockTime(windowEndMs))")
+                .font(Typography.source).monospacedDigit().foregroundStyle(Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(nowLine)
+                .font(Typography.source).monospacedDigit().foregroundStyle(Palette.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !drinkMarkers.isEmpty {
+                let drinksText = drinkMarkers
+                    .map { "\($0.label ?? "Caffeine") \(numberText($0.mg)) mg (\(text.clockTime($0.at)))" }
+                    .joined(separator: ", ")
+                Text("Drinks: \(drinksText)")
+                    .font(Typography.source).monospacedDigit().foregroundStyle(Palette.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Drinks: None recorded")
+                    .font(Typography.source).foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let bed = bedtimeEstimate {
+                let singleSuffix: String = {
+                    guard let singleCurve = selectedDrinkCurve,
+                          let bedMg = singleCurve.milestones.remainingAtBedtimeMg else { return "" }
+                    return " (\(formattedMgText(bedMg)) from \(singleCurve.drink.label ?? "drink"))"
+                }()
+                Text("Bedtime (\(text.clockTime(bed.bedtime.at))): \(bed.valueText)\(singleSuffix)")
+                    .font(Typography.source).monospacedDigit().foregroundStyle(Style.bedtime)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !sleepBands.isEmpty {
+                let sleepText = sleepBands
+                    .map { "\(text.clockTime($0.start)) – \(text.clockTime($0.end))" }
+                    .joined(separator: ", ")
+                Text("Sleep: \(sleepText)")
+                    .font(Typography.source).monospacedDigit().foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !reactionMarkers.isEmpty {
+                let reactionText = reactionMarkers
+                    .map { "\($0.score) at \(text.clockTime($0.completedAt))" }
+                    .joined(separator: ", ")
+                Text("Reaction Test: \(reactionText)")
+                    .font(Typography.source).monospacedDigit().foregroundStyle(Style.reaction)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, Metrics.sm).padding(.vertical, Metrics.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.cardMuted, in: RoundedRectangle(cornerRadius: Metrics.controlRadius, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("timeline-accessible-summary")
     }
 
     private var modeBar: some View {
@@ -758,28 +833,46 @@ struct EnergyTimelineChart: View {
                 }
             }
             if !drinkMarkers.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Metrics.xs) {
+                if isAccessibilityText {
+                    VStack(alignment: .leading, spacing: Metrics.xs) {
                         ForEach(Array(drinkMarkers.enumerated()), id: \.element.id) { index, drink in
-                            let chosen = selectedDrinkID == drink.id
-                            Button {
-                                selectDrink(drink)
-                            } label: {
-                                Text("\(text.clockTime(drink.at)) · \(numberText(drink.mg)) mg")
-                                    .font(.caption.weight(.medium)).monospacedDigit()
-                                    .padding(.horizontal, Metrics.sm)
-                                    .frame(minHeight: Metrics.minimumTouchTarget)
-                                    .background(chosen ? Palette.primaryButton : Palette.selectionFill, in: Capsule())
+                            drinkChipButton(index: index, drink: drink, fullWidth: true)
+                        }
+                    }
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: Metrics.xs) {
+                            ForEach(Array(drinkMarkers.enumerated()), id: \.element.id) { index, drink in
+                                drinkChipButton(index: index, drink: drink, fullWidth: false)
                             }
-                            .buttonStyle(.auroraPress)
-                            .foregroundStyle(chosen ? Palette.primaryButtonText : Style.caffeine)
-                            .accessibilityAddTraits(chosen ? .isSelected : [])
-                            .accessibilityIdentifier("timeline-drink-\(index)")
                         }
                     }
                 }
             }
         }
+    }
+
+    private func drinkChipButton(index: Int, drink: CaffeineTimeline.DrinkMarker, fullWidth: Bool) -> some View {
+        let chosen = selectedDrinkID == drink.id
+        return Button {
+            selectDrink(drink)
+        } label: {
+            Text("\(text.clockTime(drink.at)) · \(numberText(drink.mg)) mg")
+                .font(.caption.weight(.medium)).monospacedDigit()
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Metrics.sm)
+                .padding(.vertical, fullWidth ? Metrics.xs : 0)
+                .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: Metrics.minimumTouchTarget, alignment: fullWidth ? .leading : .center)
+                .background(
+                    chosen ? Palette.primaryButton : Palette.selectionFill,
+                    in: RoundedRectangle(cornerRadius: fullWidth ? Metrics.controlRadius : Metrics.minimumTouchTarget / 2, style: .continuous)
+                )
+        }
+        .buttonStyle(.auroraPress)
+        .foregroundStyle(chosen ? Palette.primaryButtonText : Style.caffeine)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .accessibilityIdentifier("timeline-drink-\(index)")
     }
 
     @ViewBuilder private var bedtimeJumpButton: some View {
@@ -906,6 +999,8 @@ struct EnergyTimelineChart: View {
 
     private func caffeineChart(_ tl: CaffeineTimeline, highlight: Int) -> some View {
         let singleCurve = selectedDrinkCurve
+        let startDate = date(tl.windowStart)
+        let endDate = date(max(tl.windowEnd, tl.windowStart + minuteMs))
         return Chart {
             caffeineBackgroundMarks()
             if showSensitivity, singleCurve == nil, tl.modelDetails.sensitivity != nil {
@@ -915,17 +1010,36 @@ struct EnergyTimelineChart: View {
             caffeineMarkerMarks(tl, singleCurve: singleCurve)
             caffeineSelectionMarks(tl, highlight: highlight, singleCurve: singleCurve)
         }
+        .chartXScale(domain: startDate...endDate)
         .chartYScale(domain: 0...caffeineYMax)
         .chartXAxis {
-            AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
-                AxisGridLine().foregroundStyle(Palette.separator)
-                AxisValueLabel(format: .dateTime.hour())
+            if isAccessibilityText {
+                AxisMarks(values: [startDate, endDate]) { value in
+                    AxisGridLine().foregroundStyle(Palette.separator)
+                    AxisValueLabel(
+                        format: .dateTime.hour(),
+                        anchor: value.index == 0 ? .topLeading : .topTrailing,
+                        collisionResolution: .greedy(minimumSpacing: 8)
+                    )
+                }
+            } else {
+                AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
+                    AxisGridLine().foregroundStyle(Palette.separator)
+                    AxisValueLabel(format: .dateTime.hour(), collisionResolution: .greedy(minimumSpacing: 8))
+                }
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
-                AxisGridLine().foregroundStyle(Palette.separator)
-                AxisValueLabel()
+            if isAccessibilityText {
+                AxisMarks(position: .leading, values: [0.0, caffeineYMax]) { _ in
+                    AxisGridLine().foregroundStyle(Palette.separator)
+                    AxisValueLabel()
+                }
+            } else {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+                    AxisGridLine().foregroundStyle(Palette.separator)
+                    AxisValueLabel()
+                }
             }
         }
         .chartXSelection(value: $selected)
@@ -996,10 +1110,16 @@ struct EnergyTimelineChart: View {
                     .symbol(.circle)
                     .symbolSize(45)
                     .foregroundStyle(Style.caffeineLine)
-                    .annotation(position: .top, spacing: 2) {
-                        Text("Peak")
-                            .font(.caption2)
-                            .foregroundStyle(Style.caffeineLine)
+                    .annotation(
+                        position: .top,
+                        spacing: 2,
+                        overflowResolution: AnnotationOverflowResolution(x: .fit(to: .chart), y: .disabled)
+                    ) {
+                        if !isAccessibilityText {
+                            Text("Peak")
+                                .font(.caption2)
+                                .foregroundStyle(Style.caffeineLine)
+                        }
                     }
             }
         }
@@ -1018,8 +1138,12 @@ struct EnergyTimelineChart: View {
                 .symbol(.triangle)
                 .symbolSize(isSelected ? 90 : 55)
                 .foregroundStyle(Style.caffeine.opacity(opacity))
-                .annotation(position: .top, spacing: 2) {
-                    if isSelected || (singleCurve == nil && labeledDrinkIDs.contains(drink.id)) {
+                .annotation(
+                    position: .top,
+                    spacing: 2,
+                    overflowResolution: AnnotationOverflowResolution(x: .fit(to: .chart), y: .disabled)
+                ) {
+                    if !isAccessibilityText && (isSelected || (singleCurve == nil && labeledDrinkIDs.contains(drink.id))) {
                         Text("\(numberText(drink.mg)) mg")
                             .font(.caption2).monospacedDigit()
                             .foregroundStyle(isSelected ? Style.caffeine : Palette.textSecondary)
@@ -1042,12 +1166,18 @@ struct EnergyTimelineChart: View {
                 .symbol(.circle)
                 .symbolSize(60)
                 .foregroundStyle(Style.bedtime)
-                .annotation(position: .top, spacing: 2) {
-                    Text(singleCurve != nil
-                         ? "Bed · \(formattedMgText(bedY))"
-                         : bedCompactLabel(bed))
-                        .font(.caption2).monospacedDigit()
-                        .foregroundStyle(Style.bedtime)
+                .annotation(
+                    position: .top,
+                    spacing: 2,
+                    overflowResolution: AnnotationOverflowResolution(x: .fit(to: .chart), y: .disabled)
+                ) {
+                    if !isAccessibilityText {
+                        Text(singleCurve != nil
+                             ? "Bed · \(formattedMgText(bedY))"
+                             : bedCompactLabel(bed))
+                            .font(.caption2).monospacedDigit()
+                            .foregroundStyle(Style.bedtime)
+                    }
                 }
         }
     }
@@ -1097,7 +1227,11 @@ struct EnergyTimelineChart: View {
     }
 
     private func alertnessChart(highlight: Int) -> some View {
-        Chart {
+        let firstT = projection.points.first?.t ?? projection.capturedAt
+        let lastT = projection.points.last?.t ?? (firstT + dayMs)
+        let startDate = date(firstT)
+        let endDate = date(max(lastT, firstT + minuteMs))
+        return Chart {
             ForEach(sleepBands) { sleep in
                 RectangleMark(
                     xStart: .value("Sleep start", date(sleep.start)),
@@ -1162,15 +1296,27 @@ struct EnergyTimelineChart: View {
                     .accessibilityHidden(true)
             }
         }
+        .chartXScale(domain: startDate...endDate)
         .chartYScale(domain: 0...100)
         .chartXAxis {
-            AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
-                AxisGridLine().foregroundStyle(Palette.separator)
-                AxisValueLabel(format: .dateTime.hour())
+            if isAccessibilityText {
+                AxisMarks(values: [startDate, endDate]) { value in
+                    AxisGridLine().foregroundStyle(Palette.separator)
+                    AxisValueLabel(
+                        format: .dateTime.hour(),
+                        anchor: value.index == 0 ? .topLeading : .topTrailing,
+                        collisionResolution: .greedy(minimumSpacing: 8)
+                    )
+                }
+            } else {
+                AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
+                    AxisGridLine().foregroundStyle(Palette.separator)
+                    AxisValueLabel(format: .dateTime.hour(), collisionResolution: .greedy(minimumSpacing: 8))
+                }
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, values: [0, 50, 100]) { _ in
+            AxisMarks(position: .leading, values: isAccessibilityText ? [0, 100] : [0, 50, 100]) { _ in
                 AxisGridLine().foregroundStyle(Palette.separator)
                 AxisValueLabel()
             }
@@ -1222,14 +1368,18 @@ struct EnergyTimelineChart: View {
             if showsNowDot { Circle().fill(dotColor).frame(width: 6, height: 6) }
         })))
         if (mode == .caffeine && !drinkMarkers.isEmpty) || (mode == .alertness && !doses.isEmpty) {
-            items.append(.init(title: "Recorded caffeine", swatch: AnyView(Image(systemName: "triangle.fill").font(.caption2).foregroundStyle(Style.caffeine))))
+            items.append(.init(title: "Recorded caffeine", swatch: AnyView(
+                Image(systemName: "triangle.fill").resizable().scaledToFit().frame(width: 10, height: 10).foregroundStyle(Style.caffeine)
+            )))
         }
         if !sleepBands.isEmpty { items.append(.init(title: "Recorded sleep", swatch: AnyView(Rectangle().fill(Style.sleep)))) }
         if bedtimeEstimate != nil {
             items.append(.init(title: "Bedtime", swatch: AnyView(Rectangle().fill(Style.bedtime).frame(width: 2))))
         }
         if !reactionMarkers.isEmpty {
-            items.append(.init(title: "Observed reaction test", swatch: AnyView(Image(systemName: "diamond.fill").font(.caption2).foregroundStyle(Style.reaction))))
+            items.append(.init(title: "Observed reaction test", swatch: AnyView(
+                Image(systemName: "diamond.fill").resizable().scaledToFit().frame(width: 10, height: 10).foregroundStyle(Style.reaction)
+            )))
         }
         return ChartLegend(items: items)
     }
