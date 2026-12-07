@@ -16,10 +16,10 @@
     <main class="policy-shell" id="main">
       <nav class="policy-nav" aria-label="Page"><a href="./">Aurora</a><a href="terms.html">Terms</a><a href="https://nmapaye.com">Nathaniel Mapaye</a></nav>
       <h1>Aurora Privacy Policy</h1>
-      <p>Last updated: November 20, 2026</p>
+      <p>Last updated: November 24, 2026</p>
 
       <p>
-        Aurora is an iPhone and iPad app for logging caffeine and sleep, viewing estimates based on those records, taking reaction tests, and optionally reviewing selected calendar commitments. Aurora has no cloud AI service or required Aurora account. Informational only. Doesn’t diagnose, treat, cure or prevent any condition. Check with a doctor before medical decisions.
+        Aurora is an iPhone and iPad app for logging caffeine and sleep, viewing estimates based on those records, taking reaction tests, and optionally reviewing selected calendar commitments. Aurora’s AI runs on your device, and you use the app account-free. Informational only. Doesn’t diagnose, treat, cure or prevent any condition. Check with a doctor before medical decisions.
       </p>
 
       <h2>Data Aurora Stores</h2>
@@ -35,7 +35,7 @@
 
       <h2>Apple Health</h2>
       <p>
-        Apple Health is optional and has three separate choices, each off until you turn it on: reading Sleep Analysis, reading dietary caffeine, and adding caffeine you save in Aurora to Apple Health. Records Aurora reads stay read-only in Aurora. When adding caffeine is on, Aurora saves each entry on your device first, then adds it to Apple Health, and updates or removes only samples Aurora itself wrote; it never changes data from other apps or devices. Turning it off stops further changes. A separate, optional "Update in the background" choice lets Apple Health wake Aurora when sleep or caffeine it reads changes; Apple Health decides when, and nothing leaves the device. Erasing Aurora's local data does not delete the samples Aurora already added to Apple Health; you can delete them in the Health app. Aurora does not use Health data for advertising, marketing, or resale.
+        Apple Health is optional and has three separate choices, each one you turn on yourself: reading Sleep Analysis, reading dietary caffeine, and adding caffeine you save in Aurora to Apple Health. Records Aurora reads stay read-only in Aurora. When adding caffeine is on, Aurora saves each entry on your device first, then adds it to Apple Health, and updates or removes only samples Aurora itself wrote; data from other apps and devices stays as it is. Turning it off stops further changes. A separate, optional "Update in the background" choice lets Apple Health wake Aurora when sleep or caffeine it reads changes; Apple Health decides when, and everything stays on the device. Erasing Aurora's local data keeps the samples Aurora already added to Apple Health; you can delete them in the Health app. Aurora does not use Health data for advertising, marketing, or resale.
       </p>
 
       <h2>Photos</h2>
@@ -44,22 +44,22 @@
       </p>
 
       <h2>Local Intelligence and Dictation</h2>
-      <p>When available, Apple’s on-device Foundation Models classify requests into supported tasks. Deterministic app code supplies record values and calculations. Native quick actions remain available without a model or network connection. Optional dictation requires on-device speech recognition; Aurora does not upload audio to a cloud speech service. No analytics SDK or tracking is included.</p>
+      <p>When available, Apple’s on-device Foundation Models classify requests into supported tasks. Deterministic app code supplies record values and calculations. Native quick actions work offline on every supported device. Optional dictation uses on-device speech recognition, so audio stays on your device. No analytics SDK or tracking is included.</p>
       <h2>Calendars</h2>
-      <p>Calendar connections are optional. This beta uses Apple Calendar through EventKit, including Google calendars synced by iOS. Only calendars you select are included. iOS may sync calendars through your configured account provider; this beta does not sign in directly to Google or call its Calendar API. Calendar data is not sent to an AI provider. Aurora changes an event only after explicit review and approval, and does not automatically cancel appointments or notify attendees. You control calendar access in device settings.</p>
+      <p>Calendar connections are optional. This beta uses Apple Calendar through EventKit, including Google calendars synced by iOS. Only calendars you select are included. iOS may sync calendars through your configured account provider; this beta reaches Google calendars through that iOS sync. Calendar data stays on your device. Aurora changes an event when you review and approve it, and appointments and attendees change only through that approval. You control calendar access in device settings.</p>
       <h2>Storage and Sharing</h2>
       <p>
-        Aurora stores app data locally on the device. Summary and CSV export features use the iOS share sheet and require explicit user action. The app does not create an Aurora cloud account or upload health logs or conversations to Aurora servers. Record and conversation storage is excluded from device backups; retained migration and recovery copies stay local until erased. There is no cross-device health or conversation sync. Calendar synchronization is controlled by the account settings on your device, as described above; this beta has no direct Google connection.
+        Aurora stores app data locally on the device. Summary and CSV export features use the iOS share sheet and require explicit user action. Health logs and conversations stay on the device, and the app works account-free. Record and conversation storage is excluded from device backups; retained migration and recovery copies stay local until erased. Calendar synchronization is controlled by the account settings on your device, as described above; this beta connects to Google only through that iOS sync.
       </p>
 
       <h2>Deleting Data</h2>
       <p>
-        Settings offers separate controls to clear current recorded data, clear conversation, or Erase All Local Data. Full local erase removes records, conversation snapshots, retained migration/recovery copies, local calendar selections and Google credentials, preferences, and Aurora reminders. It does not delete Apple Health samples or events in external calendars, and does not delete exports you shared elsewhere. An interrupted erase is retried before local data can be reopened. Record-only clearing retains conversation and recovery copies; use full erase when you want those removed too.
+        Settings offers separate controls to clear current recorded data, clear conversation, or Erase All Local Data. Full local erase removes records, conversation snapshots, retained migration/recovery copies, local calendar selections and Google credentials, preferences, and Aurora reminders. Apple Health samples, events in external calendars, and exports you shared elsewhere stay where they are. An interrupted erase is retried before local data can be reopened. Record-only clearing retains conversation and recovery copies; use full erase when you want those removed too.
       </p>
 
       <h2 id="waitlist">Website Waitlist</h2>
       <p>
-        The website’s “Join the waitlist” button opens an email to nmapaye@outlook.com. If you send it, I receive your email address and anything you write. Email is hosted by Microsoft Outlook. I use your address only to send beta and launch updates about Aurora. I delete waitlist emails within 30 days after Aurora launches on the App Store, or sooner if you ask. To be removed, email nmapaye@outlook.com with the subject “Delete my data”. The website has no trackers or ads. The Aurora app itself doesn’t collect this.
+        You can join the waitlist with the form on the website or by email. The form asks only for your email address. It is sent over HTTPS to a small Cloudflare Worker I run, checked by Cloudflare Turnstile to stop bots, and stored in a Cloudflare database that only I can read. Cloudflare processes the Turnstile check and the request as my hosting provider. If you use the email option instead, it opens an email to nmapaye@outlook.com, hosted by Microsoft Outlook. Either way, I use your address only to send beta and launch updates about Aurora, and I delete the waitlist within 30 days after Aurora launches on the App Store, or sooner if you ask. To be removed, email nmapaye@outlook.com with the subject “Delete my data”. The website has no trackers or ads. The Aurora app itself doesn’t collect this.
       </p>
 
       <h2>TestFlight Feedback</h2>
@@ -72,7 +72,7 @@
 
       <h2>Support</h2>
       <p>
-        For privacy or support questions, use the support page. Do not post health records, conversation contents, calendar details, or credentials in public GitHub issues. These policies are part of the <a href="terms.html">Terms</a>.
+        For privacy or support questions, use the support page. Keep health records, conversation contents, calendar details, and credentials out of public GitHub issues. These policies are part of the <a href="terms.html">Terms</a>.
       </p>
 
       <a class="back" href="./">Back to Aurora</a>

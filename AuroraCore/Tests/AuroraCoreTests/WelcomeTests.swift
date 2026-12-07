@@ -356,7 +356,7 @@ struct WelcomeTests {
         // The status is visible; why an empty read proves nothing is behind (i).
         #expect(empty == "Requested.")
         #expect(SetupCopy.healthNoteInfo(HealthChoices(readCaffeine: true), healthAvailable: true, permission: .idle, demoMode: false)?
-            .contains("finding nothing can mean no records or no read access") == true)
+            .contains("an empty result can mean an empty history or read access turned off") == true)
         #expect(SetupCopy.healthNoteInfoTopic == "Health Access")
         // Other notes are whole sentences with no (i).
         #expect(SetupCopy.healthNoteInfo(off, healthAvailable: true, permission: .denied, demoMode: false) == nil)

@@ -122,11 +122,11 @@ test("the page defaults to no rating in both cards and an empty labeled input", 
   assert.match(html, /<option value="" selected="">Choose your rating/);
   assert.match(html, /<label for="[^"]+">Your sleepiness rating/);
   assert.ok(html.includes("Higher means sleepier."));
-  assert.ok(html.includes("Nothing is saved or sent."));
+  assert.ok(html.includes("Everything stays in this browser tab."));
   assert.ok(
-    html.includes("does not measure performance or diagnose a condition."),
+    html.includes("from performance testing and from medical diagnosis."),
   );
-  assert.ok(html.includes("connect to Apple Health."));
+  assert.ok(html.includes("apart from Aurora’s model and Apple Health."));
   assert.equal((html.match(/role="switch"/g) ?? []).length, 2);
   assert.equal((html.match(/aria-live="polite"/g) ?? []).length, 1);
   for (const href of [

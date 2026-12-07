@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   KSS_LABEL,
   KSS_OPTIONS,
@@ -9,14 +9,20 @@ import {
 
 const githubUrl = "https://github.com/nmapaye/aurora";
 
-// Waitlist: a plain email link. No form backend, trackers or ads.
+// Waitlist: an email form backed by a Cloudflare Worker (see waitlist-worker/),
+// with a Turnstile check against bots. Both values below are public by design;
+// the Turnstile secret lives only in the Worker. While either is empty, the site
+// falls back to a plain email link. No trackers or ads.
+export const waitlistEndpoint = "";
+export const turnstileSiteKey = "";
+export const waitlistFormEnabled = waitlistEndpoint !== "" && turnstileSiteKey !== "";
 const waitlistEmail = "nmapaye@outlook.com";
 const waitlistBody = [
   "Please add me to the Aurora waitlist.",
   "",
   "Device (iPhone / iPad / both):",
   "",
-  "Please don't include health information.",
+  "Please keep this email to your name and device.",
 ].join("\r\n");
 export const waitlistMailto = `mailto:${waitlistEmail}?subject=${encodeURIComponent(
   "Aurora waitlist",
@@ -37,7 +43,7 @@ const features = [
   },
   {
     title: "Calendar, with approval",
-    body: "Calendar changes happen only after you approve them.",
+    body: "Calendar changes happen when you approve them.",
   },
   {
     title: "Reaction test",
@@ -45,7 +51,7 @@ const features = [
   },
   {
     title: "Exports and reminders",
-    body: "Export anytime. Reminders stay off until you turn them on.",
+    body: "Export anytime. Reminders start when you turn them on.",
   },
 ];
 
@@ -98,15 +104,15 @@ export default function App() {
         <section id="top" className="hero" aria-labelledby="hero-title">
           <div className="hero-copy">
             <h1 id="hero-title">
-              Understand
+              Every cup,
               <br />
-              your energy.
+              mapped to bedtime.
             </h1>
             <p className="hero-text">
-              Log caffeine and sleep. See what is recorded and what is estimated. Your logs stay on your device.
+              Log a cup. Watch it fade. Know your last call.
             </p>
             <div className="hero-actions">
-              <a className="button button-primary" href={waitlistMailto}>
+              <a className="button button-primary" href={waitlistFormEnabled ? "#waitlist" : waitlistMailto}>
                 Join the waitlist <Arrow />
               </a>
               <a className="button button-secondary" href="#preview">
@@ -135,7 +141,7 @@ export default function App() {
             </div>
             <figcaption>
               Interactive illustration: sample sleep and caffeine, your own KSS
-              rating. Nothing is saved or sent.
+              rating. Everything stays in this browser tab.
             </figcaption>
           </figure>
           <div className="hero-meta">
@@ -162,9 +168,9 @@ export default function App() {
         >
           <div className="section-heading">
             <h2 id="features-title">
-              Clear evidence.
+              Logged or estimated.
               <br />
-              You stay in control.
+              Always labeled.
             </h2>
           </div>
           <ul className="feature-grid">
@@ -184,9 +190,9 @@ export default function App() {
         >
           <div className="section-heading">
             <h2 id="preview-title">
-              Missing is
+              Missing stays
               <br />
-              never zero.
+              missing.
             </h2>
             <p>
               Rate how sleepy you feel. Explore sleep and caffeine records
@@ -249,10 +255,9 @@ export default function App() {
             <summary>About KSS and this preview</summary>
             <p>
               The Karolinska Sleepiness Scale (1–9) records how sleepy you feel.
-              It is not calculated from sleep or caffeine, and it does not
-              measure performance or diagnose a condition. This demo does not
-              run Aurora’s model or connect to Apple Health. Aurora does not
-              prescribe caffeine or sleep schedules.
+              It is a self-rating, separate from your sleep and caffeine records,
+              from performance testing and from medical diagnosis. This demo runs
+              on sample values, apart from Aurora’s model and Apple Health.
             </p>
             <p>
               Scale labels: Åkerstedt Miley, Kecklund &amp; Åkerstedt (2016),{" "}
@@ -275,9 +280,9 @@ export default function App() {
         >
           <div className="section-heading">
             <h2 id="release-title">
-              In the making.
+              Free beta first.
               <br />
-              Not released yet.
+              Then US$4.99, once.
             </h2>
           </div>
           <div className="release-grid">
@@ -292,18 +297,21 @@ export default function App() {
             <article className="release-card" id="waitlist">
               <h3>Waitlist</h3>
               <p>Get an email when the free beta or the App Store version is ready.</p>
-              <a className="button button-primary" href={waitlistMailto}>
-                Join the waitlist <Arrow />
-              </a>
+              {waitlistFormEnabled ? (
+                <WaitlistForm />
+              ) : (
+                <a className="button button-primary" href={waitlistMailto}>
+                  Join the waitlist <Arrow />
+                </a>
+              )}
               <a className="text-link" href="privacy.html#waitlist">
                 How your email is used
               </a>
             </article>
             <article className="release-card">
-              <h3>Private by design</h3>
+              <h3>On your device</h3>
               <p>
-                Your records stay on your device. No account, no analytics SDK,
-                no cloud AI.
+                Your records, estimates and AI all stay on your device.
               </p>
               <a className="text-link" href="privacy.html">
                 Read the privacy policy
@@ -318,7 +326,7 @@ export default function App() {
           A product by <strong>Nathaniel Mapaye</strong>
           <Arrow />
         </a>
-        <p className="footer-note">Informational only. Not medical advice.</p>
+        <p className="footer-note">Informational only, for general wellness. Ask a doctor for medical advice.</p>
         <nav aria-label="Footer">
           <a href="privacy.html">Privacy Policy</a>
           <a href="terms.html">Terms</a>
@@ -438,5 +446,152 @@ function Arrow({ direction = "right" }: { direction?: "right" | "down" }) {
     >
       <path d="M4 12h15M12 5l7 7-7 7" />
     </svg>
+  );
+}
+
+type TurnstileApi = {
+  render: (el: HTMLElement, opts: Record<string, unknown>) => string;
+  reset: (id?: string) => void;
+  remove: (id?: string) => void;
+};
+
+declare global {
+  interface Window {
+    turnstile?: TurnstileApi;
+  }
+}
+
+const turnstileScript = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+
+function loadTurnstile(): Promise<TurnstileApi> {
+  if (window.turnstile) return Promise.resolve(window.turnstile);
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${turnstileScript}"]`);
+    const script = existing ?? document.createElement("script");
+    const done = () => (window.turnstile ? resolve(window.turnstile) : reject(new Error("turnstile")));
+    script.addEventListener("load", done, { once: true });
+    script.addEventListener("error", () => reject(new Error("turnstile")), { once: true });
+    if (!existing) {
+      script.src = turnstileScript;
+      script.async = true;
+      document.head.appendChild(script);
+    }
+  });
+}
+
+type WaitlistState = "idle" | "sending" | "done" | "error";
+
+function WaitlistForm() {
+  const inputId = useId();
+  const widgetRef = useRef<HTMLDivElement>(null);
+  const widgetId = useRef<string | undefined>(undefined);
+  const [token, setToken] = useState("");
+  const [email, setEmail] = useState("");
+  const [state, setState] = useState<WaitlistState>("idle");
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    loadTurnstile()
+      .then((api) => {
+        if (cancelled || !widgetRef.current) return;
+        widgetId.current = api.render(widgetRef.current, {
+          sitekey: turnstileSiteKey,
+          action: "waitlist",
+          callback: (t: string) => setToken(t),
+          "expired-callback": () => setToken(""),
+          "error-callback": () => setToken(""),
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setState("error");
+          setMessage("Reload the page to run the spam check again, or email me to join.");
+        }
+      });
+    return () => {
+      cancelled = true;
+      if (widgetId.current) window.turnstile?.remove(widgetId.current);
+    };
+  }, []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!token) {
+      setState("error");
+      setMessage("Please finish the quick check above the button first.");
+      return;
+    }
+    setState("sending");
+    setMessage("");
+    try {
+      const res = await fetch(waitlistEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), token }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (res.ok && data.ok) {
+        setState("done");
+        setMessage("You're on the list. I'll email you when the beta opens.");
+        return;
+      }
+      setState("error");
+      setMessage(
+        data.error === "invalid_email"
+          ? "Check the email address and try again."
+          : "Please try again, or email me to join.",
+      );
+    } catch {
+      setState("error");
+      setMessage("Please try again, or email me to join.");
+    } finally {
+      setToken("");
+      if (widgetId.current) window.turnstile?.reset(widgetId.current);
+    }
+  }
+
+  if (state === "done") {
+    return (
+      <p className="waitlist-status waitlist-status-ok" role="status">
+        {message}
+      </p>
+    );
+  }
+
+  return (
+    <form className="waitlist-form" onSubmit={submit} noValidate={false}>
+      <label className="waitlist-label" htmlFor={inputId}>
+        Email address
+      </label>
+      <input
+        id={inputId}
+        className="waitlist-input"
+        type="email"
+        name="email"
+        autoComplete="email"
+        inputMode="email"
+        maxLength={254}
+        required
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        placeholder="you@example.com"
+      />
+      <div className="waitlist-check" ref={widgetRef} />
+      <button className="button button-primary" type="submit" disabled={state === "sending"}>
+        {state === "sending" ? "Joining…" : "Join the waitlist"} <Arrow />
+      </button>
+      <p className="waitlist-status" role="status" aria-live="polite">
+        {message}
+        {state === "error" ? (
+          <>
+            {" "}
+            <a className="text-link" href={waitlistMailto}>
+              Email me instead
+            </a>
+          </>
+        ) : null}
+      </p>
+    </form>
   );
 }

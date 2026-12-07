@@ -359,7 +359,7 @@ public enum SetupCopy {
         if choices.readSleep || choices.readCaffeine {
             return HealthChoice.readSleep.requestedNote
         }
-        return "Nothing is shared until you turn a choice on. You can change these anytime in Apple Health settings."
+        return "Sharing starts when you turn a choice on. You can change these anytime in Apple Health settings."
     }
 
     /// The explanation behind the (i) beside `healthNote`, only when the
