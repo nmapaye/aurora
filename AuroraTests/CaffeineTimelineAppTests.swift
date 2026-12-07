@@ -34,10 +34,27 @@ import Testing
         flow.review(observation, db: db, now: app.now - 2 * hourMs)
 
         let reviewed = try #require(flow.card)
-        #expect(reviewed.entry?.id == "mfr:red-bull-us-8.4oz")
-        #expect(reviewed.entry?.market == "US")
-        #expect(reviewed.serving == .listed(0))
-        // Reviewing writes nothing before Save.
+        // Generic USDA Red Bull matches alongside US manufacturer entries, so
+        // confirmation is required and nothing is auto-selected or drafted yet.
+        #expect(reviewed.entry == nil)
+        #expect(reviewed.candidates.first?.entry.id == "mfr:red-bull-us-8.4oz")
+        #expect(reviewed.candidates.first?.entry.market == "US")
+        #expect(flow.draft(db: db, now: app.now) == nil)
+        #expect(app.state.doses.isEmpty)
+        guard case .problem = flow.save(db: db, assistant: assistant, app: app) else {
+            Issue.record("Save must be refused before candidate confirmation")
+            return
+        }
+
+        let selectedCandidate = try #require(reviewed.candidates.first?.entry)
+        flow.edit { $0.select(selectedCandidate) }
+        let confirmed = try #require(flow.card)
+        #expect(confirmed.entry?.id == "mfr:red-bull-us-8.4oz")
+        #expect(confirmed.entry?.market == "US")
+        #expect(confirmed.serving == .listed(0))
+        #expect(confirmed.amount(db: db)?.mg == 80)
+        #expect(confirmed.sourceInfo(db: db)?.lines.contains { $0.contains("redbull.com/us-en") } == true)
+        // Confirming a row still writes nothing before Save.
         #expect(app.state.doses.isEmpty)
 
         app.setPrefs { $0.plannedBedtimeMinute = 23 * 60 }

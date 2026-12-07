@@ -176,6 +176,7 @@ struct DrinkPhotoSheet: View {
                               selected: card.entry?.id == candidate.entry.id) {
                     flow.edit { c in c.select(candidate.entry) }; typing = false; typedText = ""
                 }
+                .accessibilityIdentifier("photo-log-candidate-\(candidate.entry.id)")
             }
             TextField("Search the database", text: $search).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .accessibilityIdentifier("photo-log-search")

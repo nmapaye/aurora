@@ -19,12 +19,13 @@ import Testing
 
         for item in expectedSizes {
             let obs = DrinkPhotoObservation(recognizedText: ["RED BULL", "ENERGY DRINK", item.label])
-            guard case .candidates(let list, _) = DrinkPhotoMatcher.match(obs, in: db) else {
+            guard case .candidates(let list, let confident) = DrinkPhotoMatcher.match(obs, in: db) else {
                 Issue.record("No candidates for Red Bull \(item.label)")
                 continue
             }
             #expect(list.first?.entry.id == item.id, "Expected \(item.id) first for \(item.label)")
-            var card = DrinkPhotoConfirmation(result: .candidates(list, confident: false), observation: obs, timestamp: now - 60_000)
+            #expect(!confident, "Exact size should still require confirmation while generic USDA Red Bull matches")
+            var card = DrinkPhotoConfirmation(result: .candidates(list, confident: confident), observation: obs, timestamp: now - 60_000)
             // Never auto-selected or drafted before user confirms.
             #expect(card.entry == nil && card.draft(db: db, now: now) == nil)
             let picked = try #require(list.first?.entry)

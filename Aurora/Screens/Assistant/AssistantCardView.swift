@@ -517,7 +517,6 @@ struct AssistantCardView: View {
                     showModelDetails = true
                 }
             }
-            .accessibilityIdentifier("projection-model-details")
         } else {
             if let line = card.projectionStatusLine {
                 Text(line).font(.footnote).foregroundStyle(card.state == .failed ? Palette.destructive : Palette.textSecondary)

@@ -79,16 +79,27 @@ final class CaffeineTimelineUITests: XCTestCase {
 
         let detailsDisclosure = app.buttons["Model details"]
         for _ in 0..<4 where !detailsDisclosure.isHittable { app.swipeUp() }
-        if detailsDisclosure.exists {
-            detailsDisclosure.tap()
-            XCTAssertTrue(app.buttons["timeline-model-details"].waitForExistence(timeout: 3))
-        }
+        XCTAssertTrue(detailsDisclosure.exists)
+        detailsDisclosure.tap()
+        XCTAssertTrue(app.buttons["timeline-model-details"].waitForExistence(timeout: 5))
+        if detailsDisclosure.isHittable { detailsDisclosure.tap() }
 
         let exactPhoto = app.buttons["gallery-photo-redBullExact"]
         for _ in 0..<10 where !exactPhoto.isHittable { app.swipeUp() }
         XCTAssertTrue(exactPhoto.exists)
         exactPhoto.tap()
         XCTAssertTrue(app.navigationBars["Log from Photo"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["photo-log-save"].isEnabled)
+        let exactCandidate = app.buttons["photo-log-candidate-mfr:red-bull-us-8.4oz"]
+        XCTAssertTrue(exactCandidate.waitForExistence(timeout: 5))
+        XCTAssertTrue(exactCandidate.label.contains("Manufacturer"))
+        XCTAssertTrue(exactCandidate.label.contains("8.4 fl oz"))
+        XCTAssertTrue(exactCandidate.label.contains("US"))
+        XCTAssertTrue(exactCandidate.label.contains("80 mg"))
+        exactCandidate.tap()
+        let exactMg = app.staticTexts["photo-log-mg"]
+        XCTAssertTrue(exactMg.waitForExistence(timeout: 3))
+        XCTAssertEqual(exactMg.label, "80 mg")
         XCTAssertTrue(app.buttons["photo-log-save"].isEnabled)
         app.buttons["photo-log-cancel"].tap()
 
@@ -97,6 +108,7 @@ final class CaffeineTimelineUITests: XCTestCase {
         XCTAssertTrue(ambigPhoto.exists)
         ambigPhoto.tap()
         XCTAssertTrue(app.navigationBars["Log from Photo"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["photo-log-ambiguity"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["photo-log-save"].isEnabled)
         app.buttons["photo-log-cancel"].tap()
     }
