@@ -271,6 +271,86 @@ public enum BedtimeResolution: Codable, Equatable, Sendable {
 public struct CaffeineTimeline: Codable, Equatable, Sendable {
     public static let currentVersion = 1
     public static let stepMs: Millis = 15 * minuteMs
+    public static let drinkCurveStepMs: Millis = 10 * minuteMs
+
+    public struct DrinkPoint: Codable, Equatable, Sendable {
+        public var t: Millis
+        public var kind: EnergyProjection.PointKind
+        public var estimatedMg: Double
+
+        public init(t: Millis, kind: EnergyProjection.PointKind, estimatedMg: Double) {
+            self.t = t
+            self.kind = kind
+            self.estimatedMg = estimatedMg
+        }
+    }
+
+    public struct DrinkMilestones: Codable, Equatable, Sendable {
+        public var loggedAt: Millis
+        public var loggedMg: Double
+        /// Populated only when gradual onset modeling is enabled; never fabricated.
+        public var peakAt: Millis?
+        public var peakMg: Double?
+        public var halfLifeAt: Millis
+        public var halfLifeMg: Double
+        public var remainingAtNowMg: Double
+        public var remainingAtBedtimeMg: Double?
+        public var usesAbsorptionRamp: Bool
+
+        public init(
+            loggedAt: Millis,
+            loggedMg: Double,
+            peakAt: Millis?,
+            peakMg: Double?,
+            halfLifeAt: Millis,
+            halfLifeMg: Double,
+            remainingAtNowMg: Double,
+            remainingAtBedtimeMg: Double?,
+            usesAbsorptionRamp: Bool
+        ) {
+            self.loggedAt = loggedAt
+            self.loggedMg = loggedMg
+            self.peakAt = peakAt
+            self.peakMg = peakMg
+            self.halfLifeAt = halfLifeAt
+            self.halfLifeMg = halfLifeMg
+            self.remainingAtNowMg = remainingAtNowMg
+            self.remainingAtBedtimeMg = remainingAtBedtimeMg
+            self.usesAbsorptionRamp = usesAbsorptionRamp
+        }
+    }
+
+    public struct DrinkCurve: Codable, Equatable, Sendable {
+        public var drink: DrinkMarker
+        public var halfLifeHours: Double
+        public var usesAbsorptionRamp: Bool
+        public var points: [DrinkPoint]
+        public var milestones: DrinkMilestones
+
+        public init(
+            drink: DrinkMarker,
+            halfLifeHours: Double,
+            usesAbsorptionRamp: Bool,
+            points: [DrinkPoint],
+            milestones: DrinkMilestones
+        ) {
+            self.drink = drink
+            self.halfLifeHours = halfLifeHours
+            self.usesAbsorptionRamp = usesAbsorptionRamp
+            self.points = points
+            self.milestones = milestones
+        }
+
+        public func estimatedMg(at t: Millis) -> Double {
+            guard t >= drink.at else { return 0 }
+            return Caffeine.singleDoseMg(
+                mg: drink.mg,
+                elapsedMs: t - drink.at,
+                halfLifeHours: halfLifeHours,
+                useAbsorptionRamp: usesAbsorptionRamp
+            )
+        }
+    }
 
     public struct Point: Codable, Equatable, Sendable {
         public var t: Millis
@@ -668,6 +748,115 @@ public struct CaffeineTimeline: Codable, Equatable, Sendable {
             bedtimeResolution: resolution,
             bedtimeEstimate: bedtimeEstimate,
             modelDetails: details
+        )
+    }
+
+    /// Full-precision per-drink trajectory starting strictly at the drink's
+    /// logged time, separate from aggregate totals.
+    public func drinkCurve(for drinkID: String) -> DrinkCurve? {
+        guard let drink = drinkMarkers.first(where: { $0.id == drinkID }) else { return nil }
+        return Self.singleDrinkCurve(
+            for: drink,
+            windowStart: windowStart,
+            windowEnd: windowEnd,
+            capturedAt: capturedAt,
+            halfLifeHours: modelDetails.halfLifeHours,
+            useAbsorptionRamp: modelDetails.usesAbsorptionRamp,
+            bedtime: bedtimeResolution.resolvedBedtime
+        )
+    }
+
+    public static func singleDrinkCurve(
+        for drink: DrinkMarker,
+        windowStart: Millis,
+        windowEnd: Millis,
+        capturedAt: Millis,
+        halfLifeHours: Double,
+        useAbsorptionRamp: Bool,
+        bedtime: PlannedBedtime?
+    ) -> DrinkCurve? {
+        guard halfLifeHours.isFinite, halfLifeHours > 0, drink.mg.isFinite, drink.mg > 0 else { return nil }
+        let start = max(drink.at, windowStart)
+        guard start <= windowEnd else { return nil }
+
+        let peakAt: Millis? = useAbsorptionRamp
+            ? drink.at + Caffeine.peakAbsorptionMinutes(halfLifeHours: halfLifeHours) * minuteMs
+            : nil
+        let halfLifeAt = drink.at + halfLifeHours * hourMs
+
+        var timestamps = Set<Millis>()
+        timestamps.insert(start)
+        var cursor = start + drinkCurveStepMs
+        while cursor < windowEnd {
+            timestamps.insert(cursor)
+            cursor += drinkCurveStepMs
+        }
+        timestamps.insert(windowEnd)
+        if capturedAt >= start, capturedAt <= windowEnd { timestamps.insert(capturedAt) }
+        if let peakAt, peakAt >= start, peakAt <= windowEnd { timestamps.insert(peakAt) }
+        if halfLifeAt >= start, halfLifeAt <= windowEnd { timestamps.insert(halfLifeAt) }
+        if let bedtime, bedtime.at >= start, bedtime.at <= windowEnd { timestamps.insert(bedtime.at) }
+
+        let points = timestamps.sorted().map { t -> DrinkPoint in
+            let mg = Caffeine.singleDoseMg(
+                mg: drink.mg,
+                elapsedMs: t - drink.at,
+                halfLifeHours: halfLifeHours,
+                useAbsorptionRamp: useAbsorptionRamp
+            )
+            let kind: EnergyProjection.PointKind = t < capturedAt ? .modeledPast : (t == capturedAt ? .current : .projected)
+            return DrinkPoint(t: t, kind: kind, estimatedMg: mg)
+        }
+
+        let peakMg = peakAt.map {
+            Caffeine.singleDoseMg(
+                mg: drink.mg,
+                elapsedMs: $0 - drink.at,
+                halfLifeHours: halfLifeHours,
+                useAbsorptionRamp: true
+            )
+        }
+        let halfLifeMg = Caffeine.singleDoseMg(
+            mg: drink.mg,
+            elapsedMs: halfLifeHours * hourMs,
+            halfLifeHours: halfLifeHours,
+            useAbsorptionRamp: useAbsorptionRamp
+        )
+        let remainingAtNowMg = capturedAt >= drink.at
+            ? Caffeine.singleDoseMg(
+                mg: drink.mg,
+                elapsedMs: capturedAt - drink.at,
+                halfLifeHours: halfLifeHours,
+                useAbsorptionRamp: useAbsorptionRamp
+            )
+            : 0
+        let remainingAtBedtimeMg: Double? = bedtime.flatMap { bed in
+            guard bed.at >= drink.at else { return nil }
+            return Caffeine.singleDoseMg(
+                mg: drink.mg,
+                elapsedMs: bed.at - drink.at,
+                halfLifeHours: halfLifeHours,
+                useAbsorptionRamp: useAbsorptionRamp
+            )
+        }
+
+        let milestones = DrinkMilestones(
+            loggedAt: drink.at,
+            loggedMg: drink.mg,
+            peakAt: peakAt,
+            peakMg: peakMg,
+            halfLifeAt: halfLifeAt,
+            halfLifeMg: halfLifeMg,
+            remainingAtNowMg: remainingAtNowMg,
+            remainingAtBedtimeMg: remainingAtBedtimeMg,
+            usesAbsorptionRamp: useAbsorptionRamp
+        )
+        return DrinkCurve(
+            drink: drink,
+            halfLifeHours: halfLifeHours,
+            usesAbsorptionRamp: useAbsorptionRamp,
+            points: points,
+            milestones: milestones
         )
     }
 }

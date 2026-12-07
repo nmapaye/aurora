@@ -349,4 +349,120 @@ import Testing
         let decodedState = try JSONDecoder().decode(AppState.self, from: encodedState)
         #expect(decodedState.prefs.plannedBedtimeMinute == 22 * 60 + 30)
     }
+
+    // MARK: - 9. Fresh Drink / Per-Drink Curve / Continuous Alertness Plot Score
+
+    @Test func freshDrinkWithNoSleepProducesUsefulProjectedCaffeineAndNoAlertnessZero() throws {
+        let clock = LocalClock(timeZone: la)
+        let now = instant(in: la, 2026, 11, 16, 14, 0)
+        var state = AppState()
+        state.doses = [Dose(id: "fresh", timestamp: now, mg: 95, source: "Drip")]
+        state.sleeps = []
+        state.prefs.plannedBedtimeMinute = nil
+
+        let snapshot = EnergySnapshot.capture(state: state, now: now, clock: clock, includeProjection: true)
+        let timeline = try #require(snapshot.caffeineTimeline)
+        let projection = try #require(snapshot.projection)
+
+        #expect(timeline.drinkMarkers.count == 1)
+        #expect(timeline.drinkMarkers.first?.at == now)
+        #expect(timeline.drinkMarkers.first?.mg == 95)
+        #expect(timeline.bedtimeResolution == .unset)
+        #expect(timeline.bedtimeEstimate == nil)
+
+        #expect(timeline.points[timeline.currentIndex].kind == .current)
+        #expect(abs(timeline.points[timeline.currentIndex].estimatedMg - 95) < 1e-9)
+        let projected = timeline.points.filter { $0.kind == .projected }
+        #expect(projected.count > 20)
+        #expect(zip(projected, projected.dropFirst()).allSatisfy { $0.estimatedMg > $1.estimatedMg && $1.estimatedMg > 0 })
+        #expect(projection.points.allSatisfy { $0.modeledScore == nil && $0.continuousScore == nil && $0.plotScore == nil })
+    }
+
+    @Test func perDrinkCurveIsFullPrecisionAndSeparateFromAggregate() throws {
+        let clock = LocalClock(timeZone: la)
+        let now = instant(in: la, 2026, 11, 16, 14, 0)
+        let firstAt = now - 3 * hourMs
+        let secondAt = now - hourMs
+
+        for ramp in [false, true] {
+            var state = AppState()
+            state.prefs.halfLife = 5.0
+            state.prefs.gradualCaffeineOnset = ramp
+            state.doses = [
+                Dose(id: "d1", timestamp: firstAt, mg: 100, source: "Drip"),
+                Dose(id: "d2", timestamp: secondAt, mg: 80, source: "Espresso"),
+            ]
+
+            let unsetTimeline = CaffeineTimeline.build(state: state, now: now, clock: clock)
+            let unsetCurve = try #require(unsetTimeline.drinkCurve(for: "d2"))
+            #expect(unsetCurve.points.allSatisfy { $0.t >= secondAt })
+            #expect(unsetCurve.milestones.remainingAtBedtimeMg == nil)
+
+            if ramp {
+                let peakAt = try #require(unsetCurve.milestones.peakAt)
+                let peakMg = try #require(unsetCurve.milestones.peakMg)
+                #expect(abs(peakAt - (secondAt + Caffeine.peakAbsorptionMinutes(halfLifeHours: 5.0) * minuteMs)) < 1e-6)
+                #expect(peakMg > 0)
+            } else {
+                #expect(unsetCurve.milestones.peakAt == nil)
+                #expect(unsetCurve.milestones.peakMg == nil)
+                #expect(abs(unsetCurve.milestones.halfLifeMg - 40.0) < 1e-9)
+            }
+
+            state.prefs.plannedBedtimeMinute = 23 * 60
+            let bedtimeTimeline = CaffeineTimeline.build(state: state, now: now, clock: clock)
+            let bedCurve = try #require(bedtimeTimeline.drinkCurve(for: "d2"))
+            let expectedAtSecondNow = Caffeine.singleDoseMg(mg: 80, elapsedMs: now - secondAt, halfLifeHours: 5.0, useAbsorptionRamp: ramp)
+            #expect(abs(bedCurve.milestones.remainingAtNowMg - expectedAtSecondNow) < 1e-9)
+            #expect(bedCurve.milestones.remainingAtBedtimeMg != nil)
+
+            let bedAt = try #require(bedtimeTimeline.bedtimeEstimate?.bedtime.at)
+            let aggAtBed = try #require(bedtimeTimeline.bedtimeEstimate?.estimatedMg)
+            let singleAtBed = try #require(bedCurve.milestones.remainingAtBedtimeMg)
+            #expect(singleAtBed < aggAtBed)
+            let expectedSingleBed = Caffeine.singleDoseMg(mg: 80, elapsedMs: bedAt - secondAt, halfLifeHours: 5.0, useAbsorptionRamp: ramp)
+            #expect(abs(singleAtBed - expectedSingleBed) < 1e-9)
+
+            for pt in bedCurve.points {
+                let expected = Caffeine.singleDoseMg(mg: 80, elapsedMs: pt.t - secondAt, halfLifeHours: 5.0, useAbsorptionRamp: ramp)
+                #expect(abs(pt.estimatedMg - expected) < 1e-9)
+            }
+        }
+    }
+
+    @Test func energyProjectionPreservesFractionalContinuousScoreAndOldSchemaAndGaps() throws {
+        let clock = LocalClock(timeZone: la)
+        let now = instant(in: la, 2026, 11, 16, 14, 0)
+        var state = AppState()
+        state.doses = [Dose(id: "d1", timestamp: now - 90 * minuteMs, mg: 150, source: "Coffee")]
+        state.sleeps = [SleepSession(id: "s1", start: now - 14 * hourMs, end: now - 7 * hourMs)]
+
+        let snapshot = EnergySnapshot.capture(state: state, now: now, clock: clock, includeProjection: true)
+        let projection = try #require(snapshot.projection)
+        let scored = projection.points.filter { $0.modeledScore != nil }
+        #expect(!scored.isEmpty)
+        #expect(scored.allSatisfy { pt in
+            guard let continuous = pt.continuousScore, let rounded = pt.modeledScore else { return false }
+            return jsRoundInt(continuous) == rounded && pt.plotScore == continuous
+        })
+        #expect(scored.contains { abs(($0.continuousScore ?? 0) - Double($0.modeledScore ?? 0)) > 1e-4 })
+
+        // Future gap beyond 18h post-wake stays nil (no floor/0).
+        let unscored = projection.points.filter { $0.modeledScore == nil }
+        #expect(!unscored.isEmpty)
+        #expect(unscored.allSatisfy { $0.continuousScore == nil && $0.plotScore == nil })
+
+        // Legacy snapshots without `continuousScore` decode cleanly without backfill or 0s.
+        let legacyScoredJSON = #"{"t":1700000000000,"kind":"current","modeledScore":74,"includesSample":false}"#
+        let legacyScored = try JSONDecoder().decode(EnergyProjection.Point.self, from: Data(legacyScoredJSON.utf8))
+        #expect(legacyScored.modeledScore == 74)
+        #expect(legacyScored.continuousScore == nil)
+        #expect(legacyScored.plotScore == 74.0)
+
+        let legacyMissingJSON = #"{"t":1700000000000,"kind":"projected","modeledScore":null,"includesSample":false}"#
+        let legacyMissing = try JSONDecoder().decode(EnergyProjection.Point.self, from: Data(legacyMissingJSON.utf8))
+        #expect(legacyMissing.modeledScore == nil)
+        #expect(legacyMissing.continuousScore == nil)
+        #expect(legacyMissing.plotScore == nil)
+    }
 }
