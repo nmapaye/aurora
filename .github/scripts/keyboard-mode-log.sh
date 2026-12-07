@@ -17,6 +17,11 @@ xcrun simctl spawn "$udid" log show --style compact --last "${minutes}m" \
   --predicate 'eventMessage CONTAINS "setMinimized" OR eventMessage CONTAINS "floating assistant" OR eventMessage CONTAINS "touchstats" OR eventMessage CONTAINS "BKSHIDKeyboardDevice" OR eventMessage CONTAINS "visualMode"' \
   > "$out" 2>&1 || true
 echo "Captured the last ${minutes} min into $out ($(wc -l < "$out" | tr -d ' ') lines)"
+# A short capture is usually an error from `log show`; print it here, since
+# the uploaded logs can't always be opened.
+if [ "$(wc -l < "$out" | tr -d ' ')" -lt 20 ]; then
+  echo "Capture contents:"; head -20 "$out" | cut -c1-300
+fi
 echo "setMinimized lines: $(grep -c setMinimized "$out" || true)"
 echo "floating assistant lines: $(grep -c 'floating assistant' "$out" || true)"
 echo "BKSHIDKeyboardDevice lines: $(grep -c BKSHIDKeyboardDevice "$out" || true)"
