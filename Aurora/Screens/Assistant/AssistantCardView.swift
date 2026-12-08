@@ -480,7 +480,7 @@ struct AssistantCardView: View {
             ForEach(card.metrics.filter { $0.id == "alertness" || card.kind != .energy }) { item in
                 EnergyMetricHero(item: item)
             }
-            if let outlook = card.energy?.outlook { EnergyOutlookView(outlook: outlook, text: snapshotText) }
+            if let outlook = card.energy?.outlook { EnergyOutlookView(outlook: outlook, text: snapshotText, clock: snapshotClock) }
             // Missing inputs stay visible, with a way to add them.
             EnergyRecordActions(metrics: card.metrics) { kind in assistant.send(kind == "sleep" ? "Log sleep" : "Log caffeine", app: app) }
             // Everything else only when asked for.
@@ -510,7 +510,6 @@ struct AssistantCardView: View {
                 onOpenModelDetails: { showModelDetails = true }
             )
             chart
-            if let outlook = energy.outlook { EnergyOutlookView(outlook: outlook, text: snapshotText) }
             CardDisclosure(title: "What’s recorded in this window") { chart.observations.padding(.top, Metrics.xs) }
             CardDisclosure(title: "Model details") {
                 ProjectionModelDetailsContent(snapshot: energy, text: snapshotText) {

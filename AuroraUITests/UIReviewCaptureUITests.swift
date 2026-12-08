@@ -153,23 +153,68 @@ final class UIReviewCaptureUITests: XCTestCase {
 
     // MARK: Caffeine timeline, bedtime card, model details & photo review fixtures
 
+    private func timelineModeButton(_ title: String) -> XCUIElement {
+        let picker = app.segmentedControls["timeline-mode-picker"]
+        if picker.exists, picker.buttons[title].exists {
+            return picker.buttons[title]
+        }
+        let accessibleButton = app.buttons["timeline-mode-\(title.lowercased())"]
+        if accessibleButton.exists {
+            return accessibleButton
+        }
+        return app.buttons[title]
+    }
+
+    private func revealElement(_ element: XCUIElement, belowNavBarPadding: CGFloat = 8) {
+        let navBar = app.navigationBars["Aurora Design Gallery"]
+        let minAllowedY = (navBar.exists ? navBar.frame.maxY : 0) + belowNavBarPadding
+        let windowHeight = app.windows.firstMatch.frame.height
+        for _ in 0..<8 where (!element.exists || !element.isHittable || element.frame.maxY > windowHeight - 16) {
+            if element.exists && element.frame.minY < minAllowedY { break }
+            app.swipeUp()
+        }
+        for _ in 0..<8 where element.exists && element.frame.minY < minAllowedY {
+            app.swipeDown()
+        }
+    }
+
     private func caffeineTimelineAndPhoto(_ extra: [String]) {
-        launch(["-AuroraDesignGallery", "-AuroraGalleryExperience", "energyProjection"] + extra)
+        let isLargest = extra.contains("UICTContentSizeCategoryAccessibilityXXXL")
+        launch(["-AuroraDesignGallery", "-AuroraGalleryExperience", "energyProjection", "-AuroraGalleryFocusCard"] + extra)
         if app.navigationBars["Aurora Design Gallery"].waitForExistence(timeout: 15) {
             let curve = app.otherElements["assistant-energy-curve"]
             if curve.waitForExistence(timeout: 8) {
-                for _ in 0..<6 where curve.frame.minY > app.windows.firstMatch.frame.height * 0.45 { app.swipeUp() }
                 settle(); capture("timeline · caffeine mode")
+                if isLargest {
+                    let summary = app.otherElements["timeline-accessible-summary"]
+                    if summary.exists {
+                        revealElement(summary)
+                        settle(); capture("timeline · caffeine plot and summary")
+                        for _ in 0..<8 where !curve.isHittable || curve.frame.minY < app.navigationBars["Aurora Design Gallery"].frame.maxY {
+                            app.swipeDown()
+                        }
+                    }
+                }
                 let toggle = app.switches["timeline-sensitivity-toggle"]
                 if toggle.waitForExistence(timeout: 3) {
-                    if !toggle.isHittable { app.swipeUp() }
+                    revealElement(toggle)
                     if toggle.isHittable { toggle.tap(); settle(); capture("timeline · sensitivity reference") }
                 }
-                let picker = app.segmentedControls["timeline-mode-picker"]
-                if picker.exists, picker.buttons["Alertness"].exists {
-                    picker.buttons["Alertness"].tap()
+                for _ in 0..<8 where !timelineModeButton("Alertness").isHittable { app.swipeDown() }
+                let alertnessBtn = timelineModeButton("Alertness")
+                if alertnessBtn.exists, alertnessBtn.isHittable {
+                    alertnessBtn.tap()
                     settle(); capture("timeline · alertness mode")
-                    if picker.buttons["Caffeine"].exists { picker.buttons["Caffeine"].tap() }
+                    if isLargest {
+                        let summary = app.otherElements["timeline-accessible-summary"]
+                        if summary.exists {
+                            revealElement(summary)
+                            settle(); capture("timeline · alertness plot and summary")
+                        }
+                    }
+                    for _ in 0..<8 where !timelineModeButton("Caffeine").isHittable { app.swipeDown() }
+                    let caffeineBtn = timelineModeButton("Caffeine")
+                    if caffeineBtn.exists, caffeineBtn.isHittable { caffeineBtn.tap() }
                 }
                 let drinkChip = app.buttons["timeline-drink-0"]
                 for _ in 0..<4 where !drinkChip.isHittable { app.swipeUp() }
@@ -219,15 +264,15 @@ final class UIReviewCaptureUITests: XCTestCase {
         }
         app.terminate()
 
-        launch(["-AuroraDesignGallery", "-AuroraGalleryExperience", "energyProjection", "-AuroraGalleryEnergyVariant", "noSleepFreshDrink"] + extra)
+        launch(["-AuroraDesignGallery", "-AuroraGalleryExperience", "energyProjection", "-AuroraGalleryEnergyVariant", "noSleepFreshDrink", "-AuroraGalleryFocusCard"] + extra)
         if app.navigationBars["Aurora Design Gallery"].waitForExistence(timeout: 15) {
             let curve = app.otherElements["assistant-energy-curve"]
             if curve.waitForExistence(timeout: 8) {
-                for _ in 0..<6 where curve.frame.minY > app.windows.firstMatch.frame.height * 0.45 { app.swipeUp() }
                 settle(); capture("timeline · no sleep fresh drink")
-                let picker = app.segmentedControls["timeline-mode-picker"]
-                if picker.exists, picker.buttons["Alertness"].exists {
-                    picker.buttons["Alertness"].tap()
+                let alertnessBtn = timelineModeButton("Alertness")
+                if !alertnessBtn.isHittable { revealElement(alertnessBtn) }
+                if alertnessBtn.exists, alertnessBtn.isHittable {
+                    alertnessBtn.tap()
                     settle(); capture("timeline · no sleep alertness inline")
                 }
             }

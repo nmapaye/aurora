@@ -346,8 +346,15 @@ struct EnergyTimelineChart: View {
             if mode == .caffeine, let drinkCurve = selectedDrinkCurve {
                 selectedDrinkSummaryView(drinkCurve)
             }
+            if mode == .caffeine, timeline != nil, isAccessibilityText {
+                Text("Caffeine (mg)")
+                    .font(Typography.source)
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("timeline-caffeine-axis-unit")
+            }
             activeChart(highlight: index)
-                .frame(height: wide ? 240 : (isAccessibilityText ? 240 : 180))
+                .frame(height: wide ? 240 : (isAccessibilityText ? 240 : 192))
                 .environment(\.timeZone, timeZone)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilitySummary)
@@ -365,6 +372,9 @@ struct EnergyTimelineChart: View {
             if isAccessibilityText { accessiblePlotSummary }
             if let timeline { quickJumpControls(timeline) }
             legend
+            if mode == .alertness, let outlook = snapshot.outlook {
+                EnergyOutlookView(outlook: outlook, text: text, clock: snapshotClock)
+            }
         }
     }
 
@@ -440,15 +450,52 @@ struct EnergyTimelineChart: View {
         .accessibilityIdentifier("timeline-accessible-summary")
     }
 
-    private var modeBar: some View {
-        Picker("Timeline view", selection: $mode) {
-            ForEach(DisplayMode.allCases) { option in
-                Text(option.rawValue).tag(option)
+    @ViewBuilder private var modeBar: some View {
+        if isAccessibilityText {
+            VStack(alignment: .leading, spacing: Metrics.xs) {
+                ForEach(DisplayMode.allCases) { option in
+                    let selectedMode = mode == option
+                    Button {
+                        mode = option
+                        adjustedIndex = nil
+                    } label: {
+                        HStack(spacing: Metrics.sm) {
+                            Text(option.rawValue)
+                                .font(.body.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            if selectedMode {
+                                Image(systemName: "checkmark")
+                                    .font(.body.weight(.semibold))
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .padding(.horizontal, Metrics.sm)
+                        .padding(.vertical, Metrics.xs)
+                        .frame(maxWidth: .infinity, minHeight: Metrics.minimumTouchTarget, alignment: .leading)
+                        .background(
+                            selectedMode ? Palette.primaryButton : Palette.selectionFill,
+                            in: RoundedRectangle(cornerRadius: Metrics.controlRadius, style: .continuous)
+                        )
+                    }
+                    .buttonStyle(.auroraPress)
+                    .foregroundStyle(selectedMode ? Palette.primaryButtonText : Palette.textPrimary)
+                    .accessibilityAddTraits(selectedMode ? .isSelected : [])
+                    .accessibilityIdentifier("timeline-mode-\(option.rawValue.lowercased())")
+                }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("timeline-mode-picker")
+        } else {
+            Picker("Timeline view", selection: $mode) {
+                ForEach(DisplayMode.allCases) { option in
+                    Text(option.rawValue).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("timeline-mode-picker")
+            .onChange(of: mode) { _, _ in adjustedIndex = nil }
         }
-        .pickerStyle(.segmented)
-        .accessibilityIdentifier("timeline-mode-picker")
-        .onChange(of: mode) { _, _ in adjustedIndex = nil }
     }
 
     private var activePointCount: Int {
@@ -1044,6 +1091,33 @@ struct EnergyTimelineChart: View {
         .multilineTextAlignment(isStart ? .leading : .trailing)
     }
 
+    @ViewBuilder private func defaultStrideTickLabel(
+        value: AxisValue,
+        windowStart: Millis
+    ) -> some View {
+        if let tickDate = value.as(Date.self) {
+            let tickMs = tickDate.timeIntervalSince1970 * 1000
+            let hourText = TimelineLabels.compactHour(tickMs, locale: locale, timeZone: snapshotClock.timeZone)
+            let nextDayCue = TimelineLabels.strideTickDateCue(
+                at: tickMs,
+                windowStart: windowStart,
+                strideHours: 6,
+                clock: snapshotClock,
+                text: text
+            )
+            VStack(alignment: .center, spacing: 0) {
+                Text(hourText).lineLimit(1).fixedSize()
+                if let nextDayCue {
+                    Text(nextDayCue)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(Palette.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+        }
+    }
+
     @ViewBuilder private func activeChart(highlight: Int) -> some View {
         if mode == .caffeine, let tl = timeline {
             caffeineChart(tl, highlight: highlight)
@@ -1079,9 +1153,11 @@ struct EnergyTimelineChart: View {
                     }
                 }
             } else {
-                AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
+                AxisMarks(values: .stride(by: .hour, count: 6)) { value in
                     AxisGridLine().foregroundStyle(Palette.separator)
-                    AxisValueLabel(format: .dateTime.hour(), collisionResolution: .greedy(minimumSpacing: 8))
+                    AxisValueLabel(collisionResolution: .greedy(minimumSpacing: 8)) {
+                        defaultStrideTickLabel(value: value, windowStart: tl.windowStart)
+                    }
                 }
             }
         }
@@ -1092,9 +1168,15 @@ struct EnergyTimelineChart: View {
                     AxisValueLabel()
                 }
             } else {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                     AxisGridLine().foregroundStyle(Palette.separator)
-                    AxisValueLabel()
+                    AxisValueLabel {
+                        if let mg = value.as(Double.self) {
+                            let rounded = Int(mg.rounded())
+                            Text(value.index == value.count - 1 ? "\(rounded) mg" : "\(rounded)")
+                                .monospacedDigit()
+                        }
+                    }
                 }
             }
         }
@@ -1222,19 +1304,7 @@ struct EnergyTimelineChart: View {
                 .symbol(.circle)
                 .symbolSize(60)
                 .foregroundStyle(Style.bedtime)
-                .annotation(
-                    position: .top,
-                    spacing: 2,
-                    overflowResolution: AnnotationOverflowResolution(x: .fit(to: .chart), y: .disabled)
-                ) {
-                    if !isAccessibilityText {
-                        Text(singleCurve != nil
-                             ? "Bed · \(formattedMgText(bedY))"
-                             : bedCompactLabel(bed))
-                            .font(.caption2).monospacedDigit()
-                            .foregroundStyle(Style.bedtime)
-                    }
-                }
+                .accessibilityHidden(true)
         }
     }
 
@@ -1274,12 +1344,6 @@ struct EnergyTimelineChart: View {
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
                 .accessibilityHidden(true)
         }
-    }
-
-    private func bedCompactLabel(_ bed: CaffeineTimeline.BedtimeEstimate) -> String {
-        guard !bed.isNoRecord else { return "Bed · No record" }
-        let mg = bed.displayMg ?? 0
-        return mg == 0 ? "Bed · <5 mg" : "Bed · ~\(mg) mg"
     }
 
     private func alertnessChart(highlight: Int) -> some View {
@@ -1366,9 +1430,11 @@ struct EnergyTimelineChart: View {
                     }
                 }
             } else {
-                AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
+                AxisMarks(values: .stride(by: .hour, count: 6)) { value in
                     AxisGridLine().foregroundStyle(Palette.separator)
-                    AxisValueLabel(format: .dateTime.hour(), collisionResolution: .greedy(minimumSpacing: 8))
+                    AxisValueLabel(collisionResolution: .greedy(minimumSpacing: 8)) {
+                        defaultStrideTickLabel(value: value, windowStart: firstT)
+                    }
                 }
             }
         }
@@ -1497,12 +1563,21 @@ struct EnergyTimelineChart: View {
 struct EnergyOutlookView: View {
     let outlook: EnergyOutlook
     let text: DateText
+    var clock: LocalClock = .current
+    @Environment(\.locale) private var locale
 
     var body: some View {
         let lines = outlook.lines(text: text)
         if !lines.isEmpty {
+            let scope = outlook.scopeSummary(clock: clock, locale: locale)
             VStack(alignment: .leading, spacing: Metrics.xs) {
-                Text("Your day").font(Typography.label).foregroundStyle(Palette.textSecondary)
+                Text(EnergyOutlook.summaryTitle).font(Typography.label).foregroundStyle(Palette.textSecondary)
+                if !scope.isEmpty {
+                    Text(scope)
+                        .font(Typography.source)
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                     // The line says highest or lowest; the arrow is decoration.
                     Label { Text(line) } icon: { Image(systemName: symbol(index, line)).accessibilityHidden(true) }

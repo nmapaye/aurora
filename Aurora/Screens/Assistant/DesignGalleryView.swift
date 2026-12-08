@@ -23,6 +23,7 @@ struct DesignGalleryView: View {
     @State private var cutoffFixture = CutoffFixture.feasible
     @State private var showModelDetails = false
     @State private var photoPreview: PhotoPreviewFixture?
+    private let focusCard: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     enum PhotoPreviewFixture: String, CaseIterable, Identifiable {
@@ -86,6 +87,7 @@ struct DesignGalleryView: View {
         let fixture = GalleryFixture.make()
         _fixtureApp = State(initialValue: fixture.app)
         _fixtureAssistant = State(initialValue: fixture.assistant)
+        focusCard = ProcessInfo.processInfo.arguments.contains("-AuroraGalleryFocusCard")
         // UI captures preselect with `-AuroraGalleryExperience <kind>` and
         // `-AuroraGalleryCutoff <fixture>`, since a menu that scrolls at the
         // largest text can't be driven reliably.
@@ -105,37 +107,39 @@ struct DesignGalleryView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Metrics.xl) {
-                    Text("Synthetic fixtures only. Native controls, typography, source labels, and accessibility settings use the same renderer as the conversation.")
-                        .font(Typography.explanation).foregroundStyle(Palette.textSecondary)
-                    Toggle("Populate sample records", isOn: $populated)
-                    Picker("Experience", selection: $kind) {
-                        ForEach(kinds, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    .accessibilityIdentifier("gallery-experience")
-                    if energyKinds.contains(kind) {
-                        Picker("Energy fixture", selection: $energyVariant) {
-                            ForEach(EnergyVariant.allCases, id: \.self) { Text($0.title).tag($0) }
+                    if !focusCard {
+                        Text("Synthetic fixtures only. Native controls, typography, source labels, and accessibility settings use the same renderer as the conversation.")
+                            .font(Typography.explanation).foregroundStyle(Palette.textSecondary)
+                        Toggle("Populate sample records", isOn: $populated)
+                        Picker("Experience", selection: $kind) {
+                            ForEach(kinds, id: \.self) { Text($0.rawValue).tag($0) }
                         }
-                        .accessibilityIdentifier("gallery-energy-variant")
-                    } else if kind == .cutoffScenario {
-                        Picker("Cutoff fixture", selection: $cutoffFixture) {
-                            ForEach(CutoffFixture.allCases) { Text($0.rawValue).tag($0) }
+                        .accessibilityIdentifier("gallery-experience")
+                        if energyKinds.contains(kind) {
+                            Picker("Energy fixture", selection: $energyVariant) {
+                                ForEach(EnergyVariant.allCases, id: \.self) { Text($0.title).tag($0) }
+                            }
+                            .accessibilityIdentifier("gallery-energy-variant")
+                        } else if kind == .cutoffScenario {
+                            Picker("Cutoff fixture", selection: $cutoffFixture) {
+                                ForEach(CutoffFixture.allCases) { Text($0.rawValue).tag($0) }
+                            }
+                            .accessibilityIdentifier("gallery-cutoff-variant")
+                        } else if kind == .receipt {
+                            Picker("Apple Health row", selection: $receiptHealth) {
+                                ForEach(ReceiptHealth.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                            }
+                            .accessibilityIdentifier("gallery-receipt-health")
+                        } else {
+                            Toggle("Earlier snapshot (3 hours ago)", isOn: $earlier)
+                                .accessibilityIdentifier("gallery-earlier")
                         }
-                        .accessibilityIdentifier("gallery-cutoff-variant")
-                    } else if kind == .receipt {
-                        Picker("Apple Health row", selection: $receiptHealth) {
-                            ForEach(ReceiptHealth.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        Picker("Interaction state", selection: $state) {
+                            Text("Live").tag(AssistantCard.State?.none)
+                            ForEach(states, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
                         }
-                        .accessibilityIdentifier("gallery-receipt-health")
-                    } else {
-                        Toggle("Earlier snapshot (3 hours ago)", isOn: $earlier)
-                            .accessibilityIdentifier("gallery-earlier")
+                        Text("Evidence and actions").font(.title2)
                     }
-                    Picker("Interaction state", selection: $state) {
-                        Text("Live").tag(AssistantCard.State?.none)
-                        ForEach(states, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
-                    }
-                    Text("Evidence and actions").font(.title2)
                     ForEach(experience) { message in
                         if let card = message.card {
                             // Its switches reach the real notification center, so they stay off here.
@@ -149,19 +153,24 @@ struct DesignGalleryView: View {
                     if let failure = fixtureAssistant.failure {
                         Text(failure).font(.footnote).foregroundStyle(Palette.destructive)
                     }
-                    healthChoices
+                    if !focusCard { healthChoices }
                     caffeineTimelineAndPhotoFixtures
-                    onboarding
-                    MotionFixtures()
-                    tokens
-                    Text(reduceMotion ? "Reduce Motion: static treatment" : "Motion follows device accessibility settings")
-                        .font(Typography.source)
+                    if !focusCard {
+                        onboarding
+                        MotionFixtures()
+                        tokens
+                        Text(reduceMotion ? "Reduce Motion: static treatment" : "Motion follows device accessibility settings")
+                            .font(Typography.source)
+                    }
                 }
                 .padding(Metrics.lg).frame(maxWidth: Metrics.contentMaxWidth)
                 .frame(maxWidth: .infinity)
             }
             .background(Palette.screen)
             .navigationTitle("Aurora Design Gallery")
+            .navigationBarTitleDisplayMode(focusCard ? .inline : .automatic)
+            .toolbarBackground(focusCard ? .visible : .automatic, for: .navigationBar)
+            .toolbarBackground(Palette.screen, for: .navigationBar)
             .accessibilityIdentifier("aurora-design-gallery")
         }
         .environment(fixtureApp).environment(fixtureAssistant).environment(Router())

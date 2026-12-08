@@ -572,4 +572,58 @@ import Testing
         #expect(normEndpoint(TimelineLabels.endpoint(at: fallCrossStart, windowStart: fallCrossStart, windowEnd: fallCrossEnd, clock: clock, text: text, locale: enUS)) == .init(date: "Oct 31", time: "11 PM"))
         #expect(normEndpoint(TimelineLabels.endpoint(at: fallCrossEnd, windowStart: fallCrossStart, windowEnd: fallCrossEnd, clock: clock, text: text, locale: enUS)) == .init(date: "Nov 1", time: "11 PM"))
     }
+
+    @Test func strideTickDateCueMarksOnlyFirstNewDayTickIncludingDSTAndOutlookScopeMatchesModel() {
+        let clock = LocalClock(timeZone: la)
+        let enUS = Locale(identifier: "en_US")
+        let text = DateText.localized(locale: enUS, timeZone: la)
+
+        // Normal cross-midnight 6h stride: Dec 7 9 AM window -> midnight gets "Dec 8"; later ticks stay nil.
+        let startDec7 = instant(in: la, 2026, 12, 7, 9, 0)
+        #expect(TimelineLabels.strideTickDateCue(at: instant(in: la, 2026, 12, 7, 18, 0), windowStart: startDec7, clock: clock, text: text) == nil)
+        #expect(TimelineLabels.strideTickDateCue(at: instant(in: la, 2026, 12, 8, 0, 0), windowStart: startDec7, clock: clock, text: text) == "Dec 8")
+        #expect(TimelineLabels.strideTickDateCue(at: instant(in: la, 2026, 12, 8, 6, 0), windowStart: startDec7, clock: clock, text: text) == nil)
+
+        // DST spring-forward (2026-03-08): 12 AM gets "Mar 8"; 6 AM (5 elapsed hours later) does NOT duplicate "Mar 8".
+        let startMar7 = instant(in: la, 2026, 3, 7, 18, 0)
+        #expect(TimelineLabels.strideTickDateCue(at: instant(in: la, 2026, 3, 8, 0, 0), windowStart: startMar7, clock: clock, text: text) == "Mar 8")
+        #expect(TimelineLabels.strideTickDateCue(at: instant(in: la, 2026, 3, 8, 6, 0), windowStart: startMar7, clock: clock, text: text) == nil)
+
+        // DST fall-back (2026-11-01): 12 AM PDT gets "Nov 1"; 6 AM PST stays nil.
+        let startOct31 = instant(in: la, 2026, 10, 31, 18, 0)
+        #expect(TimelineLabels.strideTickDateCue(at: instant(in: la, 2026, 11, 1, 0, 0), windowStart: startOct31, clock: clock, text: text) == "Nov 1")
+        #expect(TimelineLabels.strideTickDateCue(at: instant(in: la, 2026, 11, 1, 6, 0), windowStart: startOct31, clock: clock, text: text) == nil)
+
+        // EnergyOutlook scope stays true to waking hours (6 AM–10 PM) and actual comparedDays, never alters model, and omits no-sleep fresh drink.
+        var noSleepState = AppState()
+        let novNow = instant(in: la, 2026, 11, 16, 14, 0)
+        noSleepState.doses = [Dose(id: "fresh", timestamp: novNow, mg: 95, source: "Drip")]
+        let emptySnap = EnergySnapshot.capture(state: noSleepState, now: novNow, clock: clock, includeProjection: true)
+        #expect(emptySnap.outlook?.isEmpty == true)
+        #expect(emptySnap.outlook?.scopeSummary(clock: clock, locale: enUS) == "")
+        #expect(emptySnap.projection?.points.allSatisfy { $0.modeledScore == nil } == true)
+
+        let outlookWithoutComparison = EnergyOutlook(
+            peak: .init(start: novNow, end: novNow + hourMs, score: 85),
+            low: nil,
+            comparison: nil,
+            comparedDays: 2,
+            includesSample: false
+        )
+        let scopeOnly = norm(outlookWithoutComparison.scopeSummary(clock: clock, locale: enUS))
+        #expect(scopeOnly == "Waking hours (6 AM–10 PM) in this 24h window.")
+
+        let outlookWithComparison = EnergyOutlook(
+            peak: .init(start: novNow, end: novNow + hourMs, score: 85),
+            low: .init(start: novNow - 2 * hourMs, end: novNow - hourMs, score: 62),
+            comparison: .higher,
+            comparedDays: 5,
+            includesSample: false
+        )
+        let scopeBoth = norm(outlookWithComparison.scopeSummary(clock: clock, locale: enUS))
+        #expect(scopeBoth == "Waking hours (6 AM–10 PM) in this 24h window · compared with 5 of last 7 days.")
+        for line in [EnergyOutlook.summaryTitle, scopeOnly, scopeBoth] {
+            #expect(CopyRules.violations(in: line).isEmpty, "CopyRules violation: \(line)")
+        }
+    }
 }

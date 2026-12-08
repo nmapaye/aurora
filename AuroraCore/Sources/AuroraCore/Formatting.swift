@@ -159,4 +159,23 @@ public enum TimelineLabels {
         let timeText = (!multiDay && startHour == endHour) ? text.clockTime(instant) : hour
         return Endpoint(date: multiDay ? text.shortDate(instant) : nil, time: timeText)
     }
+
+    /// Compact local short-date cue placed on the first strided time tick of a new calendar day.
+    public static func strideTickDateCue(
+        at instant: Millis,
+        windowStart: Millis,
+        strideHours: Int = 6,
+        clock: LocalClock,
+        text: DateText
+    ) -> String? {
+        let tickDay = clock.dayKey(instant)
+        guard tickDay != clock.dayKey(windowStart) else { return nil }
+        let previous = instant - Double(strideHours) * hourMs
+        guard clock.dayKey(previous) != tickDay else { return nil }
+        let dayStart = clock.startOfDay(instant)
+        if dayStart >= windowStart && clock.hour(instant) >= strideHours {
+            return nil
+        }
+        return text.shortDate(instant)
+    }
 }

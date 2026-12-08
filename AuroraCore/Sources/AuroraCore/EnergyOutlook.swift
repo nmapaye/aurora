@@ -89,6 +89,34 @@ public struct EnergyOutlook: Codable, Equatable, Sendable {
         return lines
     }
 
+    public static let summaryTitle = "Modeled alertness · today"
+
+    /// Actual lookback and waking-hour scope evaluated by `EnergyOutlook.make`.
+    public func scopeSummary(clock: LocalClock, locale: Locale = .current) -> String {
+        let dayStart = Millis(1_767_225_600_000)
+        let startHour = TimelineLabels.compactHour(
+            clock.setTime(dayStart, hour: Self.dayStartHour),
+            locale: locale,
+            timeZone: clock.timeZone
+        )
+        let endHour = TimelineLabels.compactHour(
+            clock.setTime(dayStart, hour: Self.dayEndHour),
+            locale: locale,
+            timeZone: clock.timeZone
+        )
+        let hasExtremes = peak != nil || low != nil
+        switch (hasExtremes, comparison != nil) {
+        case (true, true):
+            return "Waking hours (\(startHour)–\(endHour)) in this 24h window · compared with \(comparedDays) of last \(Self.comparisonDays) days."
+        case (true, false):
+            return "Waking hours (\(startHour)–\(endHour)) in this 24h window."
+        case (false, true):
+            return "Compared with \(comparedDays) of last \(Self.comparisonDays) days at this time."
+        case (false, false):
+            return ""
+        }
+    }
+
     public var isEmpty: Bool { peak == nil && low == nil && comparison == nil }
 }
 

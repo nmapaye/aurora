@@ -49,9 +49,21 @@ final class CaffeineTimelineUITests: XCTestCase {
         XCTAssertTrue(detailsButton.waitForExistence(timeout: 5))
     }
 
+    private func timelineModeButton(_ title: String) -> XCUIElement {
+        let picker = app.segmentedControls["timeline-mode-picker"]
+        if picker.exists, picker.buttons[title].exists {
+            return picker.buttons[title]
+        }
+        let accessibleButton = app.buttons["timeline-mode-\(title.lowercased())"]
+        if accessibleButton.exists {
+            return accessibleButton
+        }
+        return app.buttons[title]
+    }
+
     func testGalleryExtendedTimelineAndPhotoFixtures() {
         app = XCUIApplication()
-        app.launchArguments = ["-AuroraDesignGallery", "-AuroraGalleryExperience", "energyProjection"]
+        app.launchArguments = ["-AuroraDesignGallery", "-AuroraGalleryExperience", "energyProjection", "-AuroraGalleryFocusCard"]
         app.launch()
         XCTAssertTrue(app.navigationBars["Aurora Design Gallery"].waitForExistence(timeout: 15))
 
@@ -60,6 +72,8 @@ final class CaffeineTimelineUITests: XCTestCase {
         XCTAssertTrue(curve.label.contains("Modeled."))
         // Default text size stays compact without rendering the AccessibilityXXXL summary block.
         XCTAssertFalse(app.otherElements["timeline-accessible-summary"].exists)
+        // Energy outlook is hidden in Caffeine mode because it summarizes Alertness.
+        XCTAssertFalse(app.descendants(matching: .any)["assistant-energy-outlook"].exists)
 
         let picker = app.segmentedControls["timeline-mode-picker"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
@@ -69,7 +83,13 @@ final class CaffeineTimelineUITests: XCTestCase {
         XCTAssertTrue(alertnessValue.contains("/100"))
         XCTAssertFalse(alertnessValue.contains("%"))
         XCTAssertFalse(alertnessValue.localizedCaseInsensitiveContains("observed alertness"))
+        let outlook = app.descendants(matching: .any)["assistant-energy-outlook"].firstMatch
+        XCTAssertTrue(outlook.waitForExistence(timeout: 3))
+        XCTAssertTrue(outlook.label.contains("Modeled alertness"))
+        XCTAssertTrue(outlook.label.contains("Waking hours"))
+
         picker.buttons["Caffeine"].tap()
+        XCTAssertFalse(app.descendants(matching: .any)["assistant-energy-outlook"].exists)
         let caffeineValue = (curve.value as? String) ?? ""
         XCTAssertTrue(caffeineValue.contains("mg"))
 
@@ -130,6 +150,7 @@ final class CaffeineTimelineUITests: XCTestCase {
             "-AuroraDesignGallery",
             "-AuroraGalleryExperience", "energyProjection",
             "-AuroraGalleryEnergyVariant", "noSleepFreshDrink",
+            "-AuroraGalleryFocusCard",
         ]
         app.launch()
         XCTAssertTrue(app.navigationBars["Aurora Design Gallery"].waitForExistence(timeout: 15))
@@ -140,6 +161,7 @@ final class CaffeineTimelineUITests: XCTestCase {
         // Default text size stays compact without rendering the AccessibilityXXXL summary block.
         XCTAssertFalse(app.otherElements["timeline-accessible-summary"].exists)
         XCTAssertFalse(app.staticTexts["No score"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["assistant-energy-outlook"].exists)
         XCTAssertTrue(app.buttons["timeline-set-bedtime"].exists)
 
         let drinkChip = app.buttons["timeline-drink-0"]
@@ -155,6 +177,7 @@ final class CaffeineTimelineUITests: XCTestCase {
         for _ in 0..<4 where !picker.isHittable { app.swipeDown() }
         picker.buttons["Alertness"].tap()
         XCTAssertFalse(app.staticTexts["No score"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["assistant-energy-outlook"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["timeline-alertness-missing-sleep"].waitForExistence(timeout: 3))
         let missingValue = (curve.value as? String) ?? ""
         XCTAssertTrue(missingValue.contains("Needs 3h+ sleep in prior 18h for alertness"))
@@ -167,6 +190,7 @@ final class CaffeineTimelineUITests: XCTestCase {
         app.launchArguments = [
             "-AuroraDesignGallery",
             "-AuroraGalleryExperience", "energyProjection",
+            "-AuroraGalleryFocusCard",
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
         ]
         app.launch()
@@ -175,6 +199,10 @@ final class CaffeineTimelineUITests: XCTestCase {
         let curve = app.otherElements["assistant-energy-curve"]
         XCTAssertTrue(curve.waitForExistence(timeout: 8))
         XCTAssertTrue(curve.label.contains("Modeled."))
+        XCTAssertTrue(app.buttons["timeline-mode-caffeine"].exists)
+        XCTAssertTrue(app.buttons["timeline-mode-alertness"].exists)
+        XCTAssertTrue(app.staticTexts["timeline-caffeine-axis-unit"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["assistant-energy-outlook"].exists)
 
         let summary = app.otherElements["timeline-accessible-summary"]
         for _ in 0..<4 where !summary.exists { app.swipeUp() }
@@ -194,16 +222,18 @@ final class CaffeineTimelineUITests: XCTestCase {
         XCTAssertTrue(app.buttons["timeline-clear-drink-selection"].exists)
         app.buttons["timeline-clear-drink-selection"].tap()
 
-        let picker = app.segmentedControls["timeline-mode-picker"]
-        for _ in 0..<6 where !picker.isHittable { app.swipeDown() }
-        if picker.exists, picker.buttons["Alertness"].exists {
-            picker.buttons["Alertness"].tap()
-            XCTAssertTrue(curve.label.contains("Modeled."))
-            XCTAssertTrue(summary.exists)
-            XCTAssertTrue(summary.staticTexts.containing(
-                NSPredicate(format: "label CONTAINS 'Alertness estimate' AND label CONTAINS '/100'")
-            ).firstMatch.exists)
-            XCTAssertFalse(summary.staticTexts.containing(NSPredicate(format: "label CONTAINS '%'")).firstMatch.exists)
-        }
+        let alertnessButton = timelineModeButton("Alertness")
+        for _ in 0..<6 where !alertnessButton.isHittable { app.swipeDown() }
+        XCTAssertTrue(alertnessButton.exists)
+        alertnessButton.tap()
+        XCTAssertTrue(curve.label.contains("Modeled."))
+        XCTAssertTrue(summary.exists)
+        XCTAssertTrue(summary.staticTexts.containing(
+            NSPredicate(format: "label CONTAINS 'Alertness estimate' AND label CONTAINS '/100'")
+        ).firstMatch.exists)
+        XCTAssertFalse(summary.staticTexts.containing(NSPredicate(format: "label CONTAINS '%'")).firstMatch.exists)
+        let outlook = app.descendants(matching: .any)["assistant-energy-outlook"].firstMatch
+        XCTAssertTrue(outlook.waitForExistence(timeout: 3))
+        XCTAssertTrue(outlook.label.contains("Modeled alertness"))
     }
 }
