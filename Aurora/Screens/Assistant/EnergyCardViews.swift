@@ -207,8 +207,10 @@ struct EnergyTimelineChart: View {
     @State private var selectedDrinkID: String?
     @Environment(\.isWideLayout) private var wide
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.locale) private var locale
 
     private var isAccessibilityText: Bool { typeSize.isAccessibilitySize }
+    private var snapshotClock: LocalClock { LocalClock(timeZone: timeZone) }
 
     private struct Run: Identifiable {
         let id: Int
@@ -345,7 +347,7 @@ struct EnergyTimelineChart: View {
                 selectedDrinkSummaryView(drinkCurve)
             }
             activeChart(highlight: index)
-                .frame(height: wide ? 240 : (isAccessibilityText ? 210 : 180))
+                .frame(height: wide ? 240 : (isAccessibilityText ? 240 : 180))
                 .environment(\.timeZone, timeZone)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilitySummary)
@@ -380,12 +382,12 @@ struct EnergyTimelineChart: View {
                 return "Now: \(cafNow)"
             }
             if let score = projection.current.modeledScore {
-                return "Now: Alertness \(score) of 100"
+                return "Now: \(TimelineLabels.alertnessSummaryText(score))"
             }
-            return "Now: Needs 3h+ sleep in prior 18h for alertness."
+            return "Now: \(TimelineLabels.missingAlertnessNote)"
         }()
         VStack(alignment: .leading, spacing: Metrics.xxs) {
-            Text("Window: \(text.clockTime(windowStartMs)) – \(text.clockTime(windowEndMs))")
+            Text("Window: \(TimelineLabels.windowRange(start: windowStartMs, end: windowEndMs, clock: snapshotClock, text: text))")
                 .font(Typography.source).monospacedDigit().foregroundStyle(Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Text(nowLine)
@@ -393,7 +395,7 @@ struct EnergyTimelineChart: View {
                 .fixedSize(horizontal: false, vertical: true)
             if !drinkMarkers.isEmpty {
                 let drinksText = drinkMarkers
-                    .map { "\($0.label ?? "Caffeine") \(numberText($0.mg)) mg (\(text.clockTime($0.at)))" }
+                    .map { "\($0.label ?? "Caffeine") \(numberText($0.mg)) mg (\(TimelineLabels.contextualTime($0.at, reference: projection.capturedAt, clock: snapshotClock, text: text)))" }
                     .joined(separator: ", ")
                 Text("Drinks: \(drinksText)")
                     .font(Typography.source).monospacedDigit().foregroundStyle(Palette.textPrimary)
@@ -409,13 +411,14 @@ struct EnergyTimelineChart: View {
                           let bedMg = singleCurve.milestones.remainingAtBedtimeMg else { return "" }
                     return " (\(formattedMgText(bedMg)) from \(singleCurve.drink.label ?? "drink"))"
                 }()
-                Text("Bedtime (\(text.clockTime(bed.bedtime.at))): \(bed.valueText)\(singleSuffix)")
+                let bedTime = TimelineLabels.contextualTime(bed.bedtime.at, reference: projection.capturedAt, clock: snapshotClock, text: text)
+                Text("Bedtime (\(bedTime)): \(bed.valueText)\(singleSuffix)")
                     .font(Typography.source).monospacedDigit().foregroundStyle(Style.bedtime)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !sleepBands.isEmpty {
                 let sleepText = sleepBands
-                    .map { "\(text.clockTime($0.start)) – \(text.clockTime($0.end))" }
+                    .map { TimelineLabels.windowRange(start: $0.start, end: $0.end, clock: snapshotClock, text: text) }
                     .joined(separator: ", ")
                 Text("Sleep: \(sleepText)")
                     .font(Typography.source).monospacedDigit().foregroundStyle(Palette.textSecondary)
@@ -423,7 +426,7 @@ struct EnergyTimelineChart: View {
             }
             if !reactionMarkers.isEmpty {
                 let reactionText = reactionMarkers
-                    .map { "\($0.score) at \(text.clockTime($0.completedAt))" }
+                    .map { "\($0.score) at \(TimelineLabels.contextualTime($0.completedAt, reference: projection.capturedAt, clock: snapshotClock, text: text))" }
                     .joined(separator: ", ")
                 Text("Reaction Test: \(reactionText)")
                     .font(Typography.source).monospacedDigit().foregroundStyle(Style.reaction)
@@ -556,12 +559,12 @@ struct EnergyTimelineChart: View {
                 parts.append(text.fullDateTime(caf.t))
                 parts.append("Estimated caffeine \(caf.valueText)")
             }
-            if let score = alert.modeledScore { parts.append("\(EnergyEstimate.title) \(score)") }
+            if let score = alert.modeledScore { parts.append(TimelineLabels.alertnessSummaryText(score)) }
             parts.append(conciseKindLabel(caf.kind))
         } else {
             parts.append(text.fullDateTime(alert.t))
-            let score = alert.modeledScore.map { "\(EnergyEstimate.title) \($0)" }
-                ?? "Needs 3h+ sleep in prior 18h for alertness"
+            let score = alert.modeledScore.map { TimelineLabels.alertnessSummaryText($0) }
+                ?? String(TimelineLabels.missingAlertnessNote.dropLast())
             parts.append(score)
             if let caf, !caf.isNoRecord { parts.append("Estimated caffeine \(caf.valueText)") }
             parts.append(conciseKindLabel(alert.kind))
@@ -580,9 +583,13 @@ struct EnergyTimelineChart: View {
 
     private var accessibilitySummary: String {
         if mode == .caffeine, let timeline {
-            return "Modeled caffeine, 24 hours. \(text.clockTime(timeline.windowStart)) to \(text.clockTime(timeline.windowEnd)). Modeled."
+            let range = TimelineLabels.windowRange(start: timeline.windowStart, end: timeline.windowEnd, clock: snapshotClock, text: text)
+            return "Modeled caffeine, 24 hours. \(range). Modeled."
         }
-        return "\(EnergyEstimate.title), 24 hours. \(text.clockTime(projection.points.first?.t ?? projection.capturedAt)) to \(text.clockTime(projection.points.last?.t ?? projection.capturedAt)). Modeled."
+        let firstT = projection.points.first?.t ?? projection.capturedAt
+        let lastT = projection.points.last?.t ?? projection.capturedAt
+        let range = TimelineLabels.windowRange(start: firstT, end: lastT, clock: snapshotClock, text: text)
+        return "\(EnergyEstimate.title), 24 hours. \(range). Modeled."
     }
 
     @ViewBuilder private func readoutView(index: Int) -> some View {
@@ -637,7 +644,7 @@ struct EnergyTimelineChart: View {
                 }
             }
             Label {
-                Text("Needs 3h+ sleep in prior 18h for alertness.")
+                Text(TimelineLabels.missingAlertnessNote)
             } icon: {
                 Image(systemName: StatusTone.warning.symbol).accessibilityHidden(true)
             }
@@ -652,6 +659,24 @@ struct EnergyTimelineChart: View {
         }
     }
 
+    @ViewBuilder private func heroMetricBlock(
+        label: String?,
+        value: String,
+        alignment: HorizontalAlignment
+    ) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
+            if let label {
+                Text(label)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(value)
+                .font(Typography.heroValue)
+                .monospacedDigit()
+        }
+    }
+
     @ViewBuilder private func standardReadoutHeader(
         displayTime: Millis,
         kind: EnergyProjection.PointKind,
@@ -660,6 +685,9 @@ struct EnergyTimelineChart: View {
         exactBed: CaffeineTimeline.BedtimeEstimate?,
         drinkCurve: CaffeineTimeline.DrinkCurve?
     ) -> some View {
+        let primaryLabel: String? = (mode == .alertness && alert.modeledScore != nil)
+            ? TimelineLabels.alertnessEstimateLabel
+            : nil
         let primaryValue: String = {
             if let drinkCurve {
                 guard displayTime >= drinkCurve.drink.at else { return "Before drink" }
@@ -669,7 +697,7 @@ struct EnergyTimelineChart: View {
                 if let exactBed { return exactBed.valueText }
                 return caf?.valueText ?? CaffeineAtTime.noRecordText
             }
-            return alert.modeledScore.map { "\($0)" } ?? CaffeineAtTime.noRecordText
+            return alert.modeledScore.map { TimelineLabels.alertnessScoreValue($0) } ?? CaffeineAtTime.noRecordText
         }()
         let secondaryLine: String = {
             let kindText = exactBed != nil && drinkCurve == nil ? "Bedtime estimate" : conciseKindLabel(kind)
@@ -680,7 +708,7 @@ struct EnergyTimelineChart: View {
             }
             if mode == .caffeine {
                 if let score = alert.modeledScore {
-                    return "\(kindText) · Alertness \(score)"
+                    return "\(kindText) · Alertness \(TimelineLabels.alertnessScoreValue(score))"
                 }
                 return kindText
             }
@@ -697,10 +725,10 @@ struct EnergyTimelineChart: View {
                     Text(secondaryLine).font(.caption).foregroundStyle(Palette.textSecondary)
                 }
                 Spacer(minLength: 0)
-                Text(primaryValue).font(Typography.heroValue).monospacedDigit()
+                heroMetricBlock(label: primaryLabel, value: primaryValue, alignment: .trailing)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(primaryValue).font(Typography.heroValue).monospacedDigit()
+                heroMetricBlock(label: primaryLabel, value: primaryValue, alignment: .leading)
                 Text(text.fullDateTime(displayTime)).font(.caption).foregroundStyle(Palette.textSecondary)
                 Text(secondaryLine).font(.caption).foregroundStyle(Palette.textSecondary)
             }
@@ -744,7 +772,8 @@ struct EnergyTimelineChart: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let bed = bedtimeEstimate, let bedMg = m.remainingAtBedtimeMg {
-                Text("At bedtime (\(text.clockTime(bed.bedtime.at))): \(formattedMgText(bedMg)) from this drink")
+                let bedTime = TimelineLabels.contextualTime(bed.bedtime.at, reference: projection.capturedAt, clock: snapshotClock, text: text)
+                Text("At bedtime (\(bedTime)): \(formattedMgText(bedMg)) from this drink")
                     .font(Typography.source).monospacedDigit()
                     .foregroundStyle(Style.bedtime)
             }
@@ -796,8 +825,9 @@ struct EnergyTimelineChart: View {
                     }
                 }
                 if let bed {
+                    let bedTime = TimelineLabels.contextualTime(bed.bedtime.at, reference: projection.capturedAt, clock: snapshotClock, text: text)
                     Label {
-                        Text("Bedtime \(text.clockTime(bed.bedtime.at)) · \(bed.valueText)")
+                        Text("Bedtime \(bedTime) · \(bed.valueText)")
                     } icon: {
                         Image(systemName: "moon.zzz").accessibilityHidden(true)
                     }
@@ -877,11 +907,12 @@ struct EnergyTimelineChart: View {
 
     @ViewBuilder private var bedtimeJumpButton: some View {
         if let bed = bedtimeEstimate {
+            let bedTime = TimelineLabels.contextualTime(bed.bedtime.at, reference: projection.capturedAt, clock: snapshotClock, text: text)
             Button {
                 adjustedIndex = nil
                 selected = date(bed.bedtime.at)
             } label: {
-                Text("Bed · \(text.clockTime(bed.bedtime.at)) · \(bed.valueText)")
+                Text("Bed · \(bedTime) · \(bed.valueText)")
                     .font(.footnote.weight(.medium)).monospacedDigit()
             }
             .buttonStyle(.auroraSecondary)
@@ -989,6 +1020,30 @@ struct EnergyTimelineChart: View {
 
     private func date(_ t: Millis) -> Date { Date(timeIntervalSince1970: t / 1000) }
 
+    @ViewBuilder private func accessibilityEndpointLabel(
+        value: AxisValue,
+        windowStart: Millis,
+        windowEnd: Millis
+    ) -> some View {
+        let isStart = value.index == 0
+        let tickMs = value.as(Date.self).map { $0.timeIntervalSince1970 * 1000 } ?? (isStart ? windowStart : windowEnd)
+        let endpoint = TimelineLabels.endpoint(
+            at: tickMs,
+            windowStart: windowStart,
+            windowEnd: windowEnd,
+            clock: snapshotClock,
+            text: text,
+            locale: locale
+        )
+        VStack(alignment: isStart ? .leading : .trailing, spacing: 0) {
+            if let dayLabel = endpoint.date {
+                Text(dayLabel).lineLimit(1).fixedSize()
+            }
+            Text(endpoint.time).lineLimit(1).fixedSize()
+        }
+        .multilineTextAlignment(isStart ? .leading : .trailing)
+    }
+
     @ViewBuilder private func activeChart(highlight: Int) -> some View {
         if mode == .caffeine, let tl = timeline {
             caffeineChart(tl, highlight: highlight)
@@ -1017,10 +1072,11 @@ struct EnergyTimelineChart: View {
                 AxisMarks(values: [startDate, endDate]) { value in
                     AxisGridLine().foregroundStyle(Palette.separator)
                     AxisValueLabel(
-                        format: .dateTime.hour(),
                         anchor: value.index == 0 ? .topLeading : .topTrailing,
                         collisionResolution: .greedy(minimumSpacing: 8)
-                    )
+                    ) {
+                        accessibilityEndpointLabel(value: value, windowStart: tl.windowStart, windowEnd: tl.windowEnd)
+                    }
                 }
             } else {
                 AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
@@ -1258,13 +1314,13 @@ struct EnergyTimelineChart: View {
                     .symbolSize(50)
                     .foregroundStyle(Style.caffeine.opacity(dose.source == .sample ? 0.5 : 1))
             }
-            ForEach(reactionMarkers) { test in
+            ForEach(reactionMarkers.filter { $0.completedAt >= firstT && $0.completedAt <= lastT }) { test in
                 PointMark(x: .value("Observed Reaction Test", date(test.completedAt)), y: .value("Observed rail", 0))
                     .symbol(.diamond)
                     .symbolSize(55)
                     .foregroundStyle(Style.reaction.opacity(test.sample ? 0.5 : 1))
             }
-            if let bed = bedtimeEstimate {
+            if let bed = bedtimeEstimate, bed.bedtime.at >= firstT, bed.bedtime.at <= lastT {
                 RuleMark(x: .value("Bedtime", date(bed.bedtime.at)))
                     .foregroundStyle(Style.bedtime)
                     .lineStyle(StrokeStyle(lineWidth: 1.2, dash: Style.bedtimeDash))
@@ -1303,10 +1359,11 @@ struct EnergyTimelineChart: View {
                 AxisMarks(values: [startDate, endDate]) { value in
                     AxisGridLine().foregroundStyle(Palette.separator)
                     AxisValueLabel(
-                        format: .dateTime.hour(),
                         anchor: value.index == 0 ? .topLeading : .topTrailing,
                         collisionResolution: .greedy(minimumSpacing: 8)
-                    )
+                    ) {
+                        accessibilityEndpointLabel(value: value, windowStart: firstT, windowEnd: lastT)
+                    }
                 }
             } else {
                 AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
@@ -1373,10 +1430,21 @@ struct EnergyTimelineChart: View {
             )))
         }
         if !sleepBands.isEmpty { items.append(.init(title: "Recorded sleep", swatch: AnyView(Rectangle().fill(Style.sleep)))) }
-        if bedtimeEstimate != nil {
+        let alertnessFirstT = projection.points.first?.t ?? projection.capturedAt
+        let alertnessLastT = projection.points.last?.t ?? (alertnessFirstT + dayMs)
+        let showsBedtime: Bool = {
+            guard let bed = bedtimeEstimate else { return false }
+            if mode == .caffeine && timeline != nil { return true }
+            return bed.bedtime.at >= alertnessFirstT && bed.bedtime.at <= alertnessLastT
+        }()
+        if showsBedtime {
             items.append(.init(title: "Bedtime", swatch: AnyView(Rectangle().fill(Style.bedtime).frame(width: 2))))
         }
-        if !reactionMarkers.isEmpty {
+        let showsReactions: Bool = {
+            if mode == .caffeine && timeline != nil { return !reactionMarkers.isEmpty }
+            return reactionMarkers.contains { $0.completedAt >= alertnessFirstT && $0.completedAt <= alertnessLastT }
+        }()
+        if showsReactions {
             items.append(.init(title: "Observed reaction test", swatch: AnyView(
                 Image(systemName: "diamond.fill").resizable().scaledToFit().frame(width: 10, height: 10).foregroundStyle(Style.reaction)
             )))

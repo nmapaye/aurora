@@ -88,3 +88,75 @@ public func numberText(_ value: Double) -> String {
     }
     return String(value)
 }
+
+/// Locale- and timezone-exact labels for the timeline chart, self-labeled alertness
+/// readouts, and AccessibilityXXXL endpoint summaries.
+public enum TimelineLabels {
+    public struct Endpoint: Equatable, Sendable {
+        public let date: String?
+        public let time: String
+
+        public init(date: String?, time: String) {
+            self.date = date
+            self.time = time
+        }
+    }
+
+    public static let alertnessEstimateLabel = "Alertness estimate"
+    public static let missingAlertnessNote = "Needs 3h+ sleep in prior 18h for alertness."
+
+    /// Formats a modeled alertness score with explicit `/100` denominator (never `%` or observed).
+    public static func alertnessScoreValue(_ score: Int) -> String {
+        "\(score)/100"
+    }
+
+    public static func alertnessSummaryText(_ score: Int) -> String {
+        "\(alertnessEstimateLabel) \(alertnessScoreValue(score))"
+    }
+
+    /// True when two instants fall on different local calendar days in `clock.timeZone`.
+    public static func spansMultipleDays(start: Millis, end: Millis, clock: LocalClock) -> Bool {
+        clock.dayKey(start) != clock.dayKey(end)
+    }
+
+    /// Unambiguous window range across midnight and DST transitions.
+    public static func windowRange(start: Millis, end: Millis, clock: LocalClock, text: DateText) -> String {
+        if spansMultipleDays(start: start, end: end, clock: clock) {
+            return "\(text.shortDate(start)), \(text.clockTime(start)) – \(text.shortDate(end)), \(text.clockTime(end))"
+        }
+        return "\(text.shortDate(start)), \(text.clockTime(start)) – \(text.clockTime(end))"
+    }
+
+    /// Includes the short local date only when `instant` falls on a different calendar day than `reference`.
+    public static func contextualTime(_ instant: Millis, reference: Millis, clock: LocalClock, text: DateText) -> String {
+        if clock.dayKey(instant) != clock.dayKey(reference) {
+            return "\(text.shortDate(instant)), \(text.clockTime(instant))"
+        }
+        return text.clockTime(instant)
+    }
+
+    public static func compactHour(_ instant: Millis, locale: Locale = .current, timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        formatter.setLocalizedDateFormatFromTemplate("j")
+        return formatter.string(from: Date(timeIntervalSince1970: instant / 1000))
+    }
+
+    /// Builds a sparse axis endpoint pair with a short calendar date when the window crosses midnight.
+    public static func endpoint(
+        at instant: Millis,
+        windowStart: Millis,
+        windowEnd: Millis,
+        clock: LocalClock,
+        text: DateText,
+        locale: Locale = .current
+    ) -> Endpoint {
+        let multiDay = spansMultipleDays(start: windowStart, end: windowEnd, clock: clock)
+        let hour = compactHour(instant, locale: locale, timeZone: clock.timeZone)
+        let startHour = compactHour(windowStart, locale: locale, timeZone: clock.timeZone)
+        let endHour = compactHour(windowEnd, locale: locale, timeZone: clock.timeZone)
+        let timeText = (!multiDay && startHour == endHour) ? text.clockTime(instant) : hour
+        return Endpoint(date: multiDay ? text.shortDate(instant) : nil, time: timeText)
+    }
+}

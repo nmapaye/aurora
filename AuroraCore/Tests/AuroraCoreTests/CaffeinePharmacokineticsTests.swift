@@ -465,4 +465,111 @@ import Testing
         #expect(legacyMissing.continuousScore == nil)
         #expect(legacyMissing.plotScore == nil)
     }
+
+    // MARK: - 10. Timeline Labels (Alertness Self-Labeling, Cross-Midnight & DST)
+
+    @Test func timelineAlertnessScoreAndMissingLabelsObeyCopyRules() {
+        let scoreValue = TimelineLabels.alertnessScoreValue(99)
+        let summary = TimelineLabels.alertnessSummaryText(99)
+        #expect(TimelineLabels.alertnessEstimateLabel == "Alertness estimate")
+        #expect(scoreValue == "99/100")
+        #expect(summary == "Alertness estimate 99/100")
+        #expect(!scoreValue.contains("%"))
+        #expect(!summary.lowercased().contains("observed"))
+
+        let missing = TimelineLabels.missingAlertnessNote
+        #expect(!missing.isEmpty)
+        #expect(missing.contains("sleep"))
+        #expect(!missing.contains("/100"))
+        #expect(!missing.contains("No score"))
+
+        for line in [TimelineLabels.alertnessEstimateLabel, scoreValue, summary, missing] {
+            #expect(CopyRules.violations(in: line).isEmpty, "CopyRules violation: \(line)")
+        }
+    }
+
+    private func norm(_ s: String) -> String {
+        s.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
+    }
+
+    private func normEndpoint(_ ep: TimelineLabels.Endpoint) -> TimelineLabels.Endpoint {
+        .init(date: ep.date.map(norm), time: norm(ep.time))
+    }
+
+    @Test(arguments: zones)
+    func timelineDateLabelsDistinguishSameDayAndCrossMidnight(zoneID: String) {
+        let tz = TimeZone(identifier: zoneID)!
+        let clock = LocalClock(timeZone: tz)
+        let enUS = Locale(identifier: "en_US")
+        let text = DateText.localized(locale: enUS, timeZone: tz)
+
+        // Same local calendar day: single short date, endpoints omit redundant date.
+        let sameDayStart = instant(in: tz, 2026, 12, 7, 8, 0)
+        let sameDayEnd = instant(in: tz, 2026, 12, 7, 20, 0)
+        #expect(!TimelineLabels.spansMultipleDays(start: sameDayStart, end: sameDayEnd, clock: clock))
+        let sameDayRange = TimelineLabels.windowRange(start: sameDayStart, end: sameDayEnd, clock: clock, text: text)
+        #expect(norm(sameDayRange) == "Dec 7, 8:00 AM – 8:00 PM")
+        let sameStartEp = TimelineLabels.endpoint(at: sameDayStart, windowStart: sameDayStart, windowEnd: sameDayEnd, clock: clock, text: text, locale: enUS)
+        let sameEndEp = TimelineLabels.endpoint(at: sameDayEnd, windowStart: sameDayStart, windowEnd: sameDayEnd, clock: clock, text: text, locale: enUS)
+        #expect(normEndpoint(sameStartEp) == .init(date: nil, time: "8 AM"))
+        #expect(normEndpoint(sameEndEp) == .init(date: nil, time: "8 PM"))
+
+        // Same-day, same-hour fallback keeps minute precision rather than showing duplicate "5 AM – 5 AM".
+        let sameHourStart = instant(in: tz, 2026, 12, 7, 5, 0)
+        let sameHourEnd = instant(in: tz, 2026, 12, 7, 5, 45)
+        #expect(normEndpoint(TimelineLabels.endpoint(at: sameHourStart, windowStart: sameHourStart, windowEnd: sameHourEnd, clock: clock, text: text, locale: enUS)) == .init(date: nil, time: "5:00 AM"))
+        #expect(normEndpoint(TimelineLabels.endpoint(at: sameHourEnd, windowStart: sameHourStart, windowEnd: sameHourEnd, clock: clock, text: text, locale: enUS)) == .init(date: nil, time: "5:45 AM"))
+
+        // Cross-midnight 24h and extended 26h+ windows include both distinct calendar dates.
+        let crossStart = instant(in: tz, 2026, 12, 7, 5, 0)
+        let crossEnd24 = instant(in: tz, 2026, 12, 8, 5, 0)
+        let crossEndExt = instant(in: tz, 2026, 12, 8, 7, 25)
+        #expect(TimelineLabels.spansMultipleDays(start: crossStart, end: crossEnd24, clock: clock))
+        #expect(norm(TimelineLabels.windowRange(start: crossStart, end: crossEnd24, clock: clock, text: text)) == "Dec 7, 5:00 AM – Dec 8, 5:00 AM")
+        #expect(norm(TimelineLabels.windowRange(start: crossStart, end: crossEndExt, clock: clock, text: text)) == "Dec 7, 5:00 AM – Dec 8, 7:25 AM")
+        #expect(normEndpoint(TimelineLabels.endpoint(at: crossStart, windowStart: crossStart, windowEnd: crossEnd24, clock: clock, text: text, locale: enUS)) == .init(date: "Dec 7", time: "5 AM"))
+        #expect(normEndpoint(TimelineLabels.endpoint(at: crossEnd24, windowStart: crossStart, windowEnd: crossEnd24, clock: clock, text: text, locale: enUS)) == .init(date: "Dec 8", time: "5 AM"))
+        #expect(normEndpoint(TimelineLabels.endpoint(at: crossEndExt, windowStart: crossStart, windowEnd: crossEndExt, clock: clock, text: text, locale: enUS)) == .init(date: "Dec 8", time: "7 AM"))
+
+        // Contextual timestamps only qualify instants on another local calendar day.
+        let reference = instant(in: tz, 2026, 12, 7, 17, 25)
+        let sameDayDrink = instant(in: tz, 2026, 12, 7, 9, 0)
+        let nextDayBed = instant(in: tz, 2026, 12, 8, 6, 25)
+        let priorDaySleep = instant(in: tz, 2026, 12, 6, 23, 0)
+        #expect(norm(TimelineLabels.contextualTime(sameDayDrink, reference: reference, clock: clock, text: text)) == "9:00 AM")
+        #expect(norm(TimelineLabels.contextualTime(nextDayBed, reference: reference, clock: clock, text: text)) == "Dec 8, 6:25 AM")
+        #expect(norm(TimelineLabels.contextualTime(priorDaySleep, reference: reference, clock: clock, text: text)) == "Dec 6, 11:00 PM")
+    }
+
+    @Test func timelineDateLabelsRespectDSTSpringForwardAndFallBack() {
+        let clock = LocalClock(timeZone: la)
+        let enUS = Locale(identifier: "en_US")
+        let text = DateText.localized(locale: enUS, timeZone: la)
+
+        // Spring forward (2026-03-08): 23h local day; same-day stays single-date, midnight boundary shows Mar 7 -> Mar 8.
+        let springSameStart = instant(in: la, 2026, 3, 8, 0, 30)
+        let springSameEnd = instant(in: la, 2026, 3, 8, 23, 30)
+        #expect(!TimelineLabels.spansMultipleDays(start: springSameStart, end: springSameEnd, clock: clock))
+        #expect(TimelineLabels.endpoint(at: springSameEnd, windowStart: springSameStart, windowEnd: springSameEnd, clock: clock, text: text, locale: enUS).date == nil)
+
+        let springCrossStart = instant(in: la, 2026, 3, 7, 23, 0)
+        let springCrossEnd = instant(in: la, 2026, 3, 8, 23, 0)
+        #expect(TimelineLabels.spansMultipleDays(start: springCrossStart, end: springCrossEnd, clock: clock))
+        #expect(norm(TimelineLabels.windowRange(start: springCrossStart, end: springCrossEnd, clock: clock, text: text)) == "Mar 7, 11:00 PM – Mar 8, 11:00 PM")
+
+        // Fall back (2026-11-01): 25h local day (00:30 PDT -> 23:30 PST is 24.0h elapsed on the SAME calendar day!).
+        let fallSameStart = instant(in: la, 2026, 11, 1, 0, 30)
+        let fallSameEnd = instant(in: la, 2026, 11, 1, 23, 30)
+        #expect(fallSameEnd - fallSameStart == 24 * hourMs)
+        #expect(!TimelineLabels.spansMultipleDays(start: fallSameStart, end: fallSameEnd, clock: clock))
+        #expect(norm(TimelineLabels.windowRange(start: fallSameStart, end: fallSameEnd, clock: clock, text: text)) == "Nov 1, 12:30 AM – 11:30 PM")
+
+        // Cross-midnight across fall-back uses actual Oct 31 / Nov 1 dates.
+        let fallCrossStart = instant(in: la, 2026, 10, 31, 23, 0)
+        let fallCrossEnd = instant(in: la, 2026, 11, 1, 23, 0)
+        #expect(fallCrossEnd - fallCrossStart == 25 * hourMs)
+        #expect(norm(TimelineLabels.windowRange(start: fallCrossStart, end: fallCrossEnd, clock: clock, text: text)) == "Oct 31, 11:00 PM – Nov 1, 11:00 PM")
+        #expect(normEndpoint(TimelineLabels.endpoint(at: fallCrossStart, windowStart: fallCrossStart, windowEnd: fallCrossEnd, clock: clock, text: text, locale: enUS)) == .init(date: "Oct 31", time: "11 PM"))
+        #expect(normEndpoint(TimelineLabels.endpoint(at: fallCrossEnd, windowStart: fallCrossStart, windowEnd: fallCrossEnd, clock: clock, text: text, locale: enUS)) == .init(date: "Nov 1", time: "11 PM"))
+    }
 }

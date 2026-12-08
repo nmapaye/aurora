@@ -63,6 +63,15 @@ final class CaffeineTimelineUITests: XCTestCase {
 
         let picker = app.segmentedControls["timeline-mode-picker"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.buttons["Alertness"].tap()
+        let alertnessValue = (curve.value as? String) ?? ""
+        XCTAssertTrue(alertnessValue.contains("Alertness estimate"))
+        XCTAssertTrue(alertnessValue.contains("/100"))
+        XCTAssertFalse(alertnessValue.contains("%"))
+        XCTAssertFalse(alertnessValue.localizedCaseInsensitiveContains("observed alertness"))
+        picker.buttons["Caffeine"].tap()
+        let caffeineValue = (curve.value as? String) ?? ""
+        XCTAssertTrue(caffeineValue.contains("mg"))
 
         let bedtimeChip = app.buttons["timeline-bedtime-chip"]
         if bedtimeChip.waitForExistence(timeout: 5) {
@@ -147,6 +156,10 @@ final class CaffeineTimelineUITests: XCTestCase {
         picker.buttons["Alertness"].tap()
         XCTAssertFalse(app.staticTexts["No score"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["timeline-alertness-missing-sleep"].waitForExistence(timeout: 3))
+        let missingValue = (curve.value as? String) ?? ""
+        XCTAssertTrue(missingValue.contains("Needs 3h+ sleep in prior 18h for alertness"))
+        XCTAssertFalse(missingValue.contains("/100"))
+        XCTAssertFalse(missingValue.contains("%"))
     }
 
     func testGalleryTimelineAccessibilityXXXLKeepsCleanLayoutAndSummary() {
@@ -166,8 +179,12 @@ final class CaffeineTimelineUITests: XCTestCase {
         let summary = app.otherElements["timeline-accessible-summary"]
         for _ in 0..<4 where !summary.exists { app.swipeUp() }
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertTrue(summary.staticTexts.containing(
+            NSPredicate(format: "label BEGINSWITH 'Window:' AND label CONTAINS ',' AND label CONTAINS '–'")
+        ).firstMatch.exists)
         XCTAssertTrue(summary.staticTexts.containing(NSPredicate(format: "label CONTAINS '95 mg'")).firstMatch.exists)
         XCTAssertTrue(summary.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Bedtime'")).firstMatch.exists)
+        XCTAssertTrue(app.buttons["Model details"].exists)
 
         let firstDrink = app.buttons["timeline-drink-0"]
         for _ in 0..<4 where !firstDrink.isHittable { app.swipeUp() }
@@ -183,6 +200,10 @@ final class CaffeineTimelineUITests: XCTestCase {
             picker.buttons["Alertness"].tap()
             XCTAssertTrue(curve.label.contains("Modeled."))
             XCTAssertTrue(summary.exists)
+            XCTAssertTrue(summary.staticTexts.containing(
+                NSPredicate(format: "label CONTAINS 'Alertness estimate' AND label CONTAINS '/100'")
+            ).firstMatch.exists)
+            XCTAssertFalse(summary.staticTexts.containing(NSPredicate(format: "label CONTAINS '%'")).firstMatch.exists)
         }
     }
 }
