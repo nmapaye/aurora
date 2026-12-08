@@ -23,7 +23,9 @@ final class KeyboardAccessUITests: XCTestCase {
 
     private var composer: XCUIElement { app.textFields["assistant-composer"] }
 
-    private func tapWhenReady(_ element: XCUIElement, timeout: TimeInterval = 5) {
+    /// 15 s by default: on capacity-starved CI Macs (Dec 2026) a ready control
+    /// took longer than 5 s to report hittable. A ready control still taps at once.
+    private func tapWhenReady(_ element: XCUIElement, timeout: TimeInterval = 15) {
         XCTAssertTrue(element.waitForExistence(timeout: timeout), "\(element)")
         let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: timeout), .completed)

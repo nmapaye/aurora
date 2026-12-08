@@ -22,3 +22,5 @@ jobs:
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
       - name: Verify approved beta calendar scope
         run: python3 .github/scripts/verify_beta_scope.py Aurora/Info.plist Aurora/Info-Simulator.plist
+      - name: Verify App Store icon has no alpha channel
+        run: python3 .github/scripts/verify_app_icon.py Aurora/Assets.xcassets/AppIcon.appiconset

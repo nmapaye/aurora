@@ -419,6 +419,44 @@ jobs:
             build/TypedRequestRepeat*.xcresult
           if-no-files-found: warn
 
+      # A fresh simulator for the full suite. Run 47701184407's iPad test
+      # runner exited unexpectedly near the end of the typed repeat; from then
+      # on every `log show` window that covered that moment came back with no
+      # entries, so the Test step's soft-cancel rerun had no touch log to read.
+      # Restarting starts the Test step's log window after a clean boot.
+      - name: Restart the simulator before the full suite
+        if: success() || steps.repeat.outcome == 'failure' || steps.repeat-typed.outcome == 'failure'
+        run: |
+          set -euo pipefail
+          udid="${{ steps.sim.outputs.udid }}"
+          if [ "${{ matrix.device }}" = "iPad" ]; then
+            osascript -e 'quit app "Simulator"' || true
+            for _ in $(seq 1 30); do pgrep -x Simulator >/dev/null || break; sleep 1; done
+          fi
+          xcrun simctl shutdown "$udid" || true
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+          # Same Simulator.app attach as "Boot simulator" (BUG-1d 1b), iPad only.
+          if [ "${{ matrix.device }}" = "iPad" ]; then
+            open -a Simulator --args -CurrentDeviceUDID "$udid"
+            for _ in $(seq 1 60); do
+              if pgrep -x Simulator >/dev/null && xcrun simctl list devices booted | grep -q "$udid"; then break; fi
+              sleep 1
+            done
+            pgrep -x Simulator >/dev/null || { echo "::error title=Simulator.app::Simulator.app did not start"; exit 1; }
+            xcrun simctl list devices booted | grep -q "$udid" || { echo "::error title=Simulator.app::$udid is no longer booted"; exit 1; }
+            xcrun simctl bootstatus "$udid" -b
+          fi
+          # The keyboard preferences live in the device's data, so a restart
+          # keeps them; fail if one didn't survive.
+          for check in KeyboardPrediction=0 KeyboardAutocorrection=0 KeyboardShowPredictionBar=0 \
+                       KeyboardContinuousPathEnabled=0 DidShowContinuousPathIntroduction=1 DidShowGestureKeyboardIntroduction=1; do
+            key=${check%=*}; want=${check#*=}
+            got=$(xcrun simctl spawn "$udid" defaults read com.apple.keyboard.preferences "$key")
+            [ "$got" = "$want" ] || { echo "::error title=keyboard prefs::$key is $got after the restart, wanted $want"; exit 1; }
+          done
+          echo "Restarted $udid; keyboard preferences kept"
+
       # Still runs after the repeat step fails, so a flake doesn't hide the
       # rest of the suite's results; not after a failed build.
       # verify_xcresult rejects skips, so suites that don't belong in this
