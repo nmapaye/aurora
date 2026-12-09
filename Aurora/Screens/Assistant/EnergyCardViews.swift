@@ -195,6 +195,7 @@ struct EnergyTimelineChart: View {
     @State private var selected: Date?
     @State private var adjustedIndex: Int?
     @Environment(\.isWideLayout) private var wide
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private struct Run: Identifiable {
         let id: Int
@@ -268,12 +269,8 @@ struct EnergyTimelineChart: View {
         return projection.currentIndex
     }
 
-    private func value(_ point: EnergyProjection.Point) -> String {
-        point.modeledScore.map { "\($0)" } ?? "No score"
-    }
-
     private func spoken(_ point: EnergyProjection.Point) -> String {
-        let score = point.modeledScore.map { "\(EnergyEstimate.title) \($0)" } ?? "No modeled score, no recorded sleep block of at least 3 hours reaches the 18 hours before"
+        let score = point.modeledScore.map { "Alertness estimate \($0) out of 100" } ?? "No modeled score, no recorded sleep block of at least 3 hours reaches the 18 hours before"
         return "\(text.fullDateTime(point.t)), \(score). \(point.kind.label)."
     }
 
@@ -281,22 +278,54 @@ struct EnergyTimelineChart: View {
         "\(EnergyEstimate.title), 24 hours. \(text.clockTime(projection.points.first?.t ?? projection.capturedAt)) to \(text.clockTime(projection.points.last?.t ?? projection.capturedAt)). Modeled."
     }
 
-    private func readout(_ point: EnergyProjection.Point) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: Metrics.sm) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(text.fullDateTime(point.t)).font(.caption).foregroundStyle(Palette.textSecondary)
-                    Text(point.kind.label).font(.caption).foregroundStyle(Palette.textSecondary)
+    @ViewBuilder private func readout(_ point: EnergyProjection.Point) -> some View {
+        if typeSize.isAccessibilitySize {
+            stackedReadout(point)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: Metrics.md) {
+                    scoreReadout(point).fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    pointTime(point).fixedSize(horizontal: true, vertical: false)
                 }
-                Spacer(minLength: 0)
-                Text(value(point)).font(Typography.heroValue).monospacedDigit()
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(value(point)).font(Typography.heroValue).monospacedDigit()
-                Text(text.fullDateTime(point.t)).font(.caption).foregroundStyle(Palette.textSecondary)
-                Text(point.kind.label).font(.caption).foregroundStyle(Palette.textSecondary)
+                stackedReadout(point)
             }
         }
+    }
+
+    private func stackedReadout(_ point: EnergyProjection.Point) -> some View {
+        VStack(alignment: .leading, spacing: Metrics.xs) {
+            scoreReadout(point)
+            pointTime(point)
+        }
+    }
+
+    private func scoreReadout(_ point: EnergyProjection.Point) -> some View {
+        VStack(alignment: .leading, spacing: Metrics.xxs) {
+            Text("Alertness estimate")
+                .font(.subheadline.weight(.semibold))
+            if let score = point.modeledScore {
+                // One text run keeps the denominator attached to the score,
+                // without reading like a percentage or a separate metric.
+                let number = Text("\(score)").font(Typography.heroValue)
+                let scale = Text("out of 100").font(.subheadline.weight(.medium))
+                Text("\(number) \(scale)").monospacedDigit()
+            } else {
+                Text("No estimate").font(Typography.heroValue)
+            }
+        }
+        .foregroundStyle(Palette.textPrimary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func pointTime(_ point: EnergyProjection.Point) -> some View {
+        VStack(alignment: .leading, spacing: Metrics.xxs) {
+            Text(text.fullDateTime(point.t))
+            Text(point.kind.label)
+        }
+        .font(.footnote)
+        .foregroundStyle(Palette.textSecondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// Contiguous scored points, split where there is no score and where
@@ -399,7 +428,7 @@ struct EnergyTimelineChart: View {
         })))
         if !doses.isEmpty { items.append(.init(title: "Recorded caffeine", swatch: AnyView(Image(systemName: "triangle.fill").font(.caption2).foregroundStyle(Style.caffeine)))) }
         if !sleepBands.isEmpty { items.append(.init(title: "Recorded sleep", swatch: AnyView(Rectangle().fill(Style.sleep)))) }
-        return ChartLegend(items: items)
+        return ChartLegend(items: items, prominence: .emphasized)
     }
 
     private static func lineSwatch(dash: [CGFloat]) -> some View {
