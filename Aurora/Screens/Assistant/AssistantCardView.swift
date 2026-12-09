@@ -654,7 +654,7 @@ struct AssistantCardView: View {
                 } else {
                     drinkChips(selected: draft)
                     LabeledField(label: "Amount", unit: "mg", isFocused: field == .amount) {
-                        TextField("Enter amount", text: Binding(get: { assistant.pendingDraft?.mg ?? "" }, set: { assistant.pendingDraft?.mg = $0 }))
+                        TextField(typeSize.isAccessibilitySize ? "" : "Enter amount", text: Binding(get: { assistant.pendingDraft?.mg ?? "" }, set: { assistant.pendingDraft?.mg = $0 }))
                             .keyboardType(.numberPad).font(Typography.evidence).monospacedDigit().focused($field, equals: .amount)
                             .accessibilityLabel("Amount, milligrams")
                             .accessibilityIdentifier("assistant-dose-amount")
@@ -665,7 +665,7 @@ struct AssistantCardView: View {
                         fieldProblem(problem)
                     }
                     LabeledField(label: "Drink or source", isFocused: field == .source) {
-                        TextField("Drink or source", text: Binding(get: { assistant.pendingDraft?.source ?? "" }, set: { assistant.pendingDraft?.source = $0 }))
+                        TextField(typeSize.isAccessibilitySize ? "" : "Drink or source", text: Binding(get: { assistant.pendingDraft?.source ?? "" }, set: { assistant.pendingDraft?.source = $0 }))
                             .font(Typography.evidence).focused($field, equals: .source)
                             .accessibilityLabel("Drink or source")
                             .accessibilityIdentifier("assistant-dose-source")
@@ -767,7 +767,7 @@ struct AssistantCardView: View {
     private var history: some View {
         VStack(alignment: .leading, spacing: Metrics.sm) {
             LabeledField(label: "Search", isFocused: field == .search) {
-                TextField("Search records", text: $query)
+                TextField(typeSize.isAccessibilitySize ? "" : "Search records", text: $query)
                     .font(Typography.evidence).focused($field, equals: .search)
                     .accessibilityLabel("Search history").accessibilityIdentifier("assistant-history-search")
             }

@@ -7,6 +7,9 @@ on:
       - 'AuroraCore/**'
       - 'Aurora/**'
       - '.github/workflows/core-ci.yml'
+      - '.github/workflows/release.yml'
+      - '.github/scripts/check_release_gates.py'
+      - '.github/scripts/test_release_gates.py'
       - '.github/scripts/xcode-annotate.py'
   pull_request:
   workflow_dispatch:
@@ -48,7 +51,7 @@ jobs:
           # the base branch, so this lists what the PR changes.
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "$changed"
-          if grep -qE '^(AuroraCore/|Aurora/|\.github/workflows/core-ci\.yml$|\.github/scripts/xcode-annotate\.py$)' <<< "$changed"; then
+          if grep -qE '^(AuroraCore/|Aurora/|\.github/workflows/(core-ci|release)\.yml$|\.github/scripts/(check_release_gates|test_release_gates)\.py$|\.github/scripts/xcode-annotate\.py$)' <<< "$changed"; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
           else
             echo "relevant=false" >> "$GITHUB_OUTPUT"
