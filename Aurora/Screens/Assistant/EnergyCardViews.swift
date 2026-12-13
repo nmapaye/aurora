@@ -198,9 +198,15 @@ struct EnergyTimelineChart: View {
     let projection: EnergyProjection
     let text: DateText
     let timeZone: TimeZone
+    @Binding var mode: DisplayMode
     var onOpenModelDetails: (() -> Void)? = nil
 
-    @State private var mode: DisplayMode
+    static func defaultMode(for snapshot: EnergySnapshot) -> DisplayMode {
+        guard let tl = snapshot.caffeineTimeline else { return .alertness }
+        let hasCaffeine = !tl.drinkMarkers.isEmpty || tl.points.contains { !$0.isNoRecord }
+        return hasCaffeine ? .caffeine : .alertness
+    }
+
     @State private var selected: Date?
     @State private var adjustedIndex: Int?
     @State private var showSensitivity = false
@@ -253,17 +259,18 @@ struct EnergyTimelineChart: View {
         projection: EnergyProjection,
         text: DateText,
         timeZone: TimeZone,
+        mode: Binding<DisplayMode>,
         onOpenModelDetails: (() -> Void)? = nil
     ) {
         self.snapshot = snapshot
         self.projection = projection
         self.text = text
         self.timeZone = timeZone
+        _mode = mode
         self.onOpenModelDetails = onOpenModelDetails
 
         let tl = snapshot.caffeineTimeline
         self.timeline = tl
-        _mode = State(initialValue: tl != nil ? .caffeine : .alertness)
 
         let first = projection.points.first?.t
         runs = Self.runs(projection.points)
@@ -459,14 +466,17 @@ struct EnergyTimelineChart: View {
                         mode = option
                         adjustedIndex = nil
                     } label: {
-                        HStack(spacing: Metrics.sm) {
+                        HStack(spacing: Metrics.xs) {
                             Text(option.rawValue)
                                 .font(.body.weight(.semibold))
+                                .allowsTightening(true)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                             if selectedMode {
                                 Image(systemName: "checkmark")
-                                    .font(.body.weight(.semibold))
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 22, height: 22)
                                     .accessibilityHidden(true)
                             }
                         }
@@ -630,13 +640,23 @@ struct EnergyTimelineChart: View {
 
     private var accessibilitySummary: String {
         if mode == .caffeine, let timeline {
-            let range = TimelineLabels.windowRange(start: timeline.windowStart, end: timeline.windowEnd, clock: snapshotClock, text: text)
-            return "Modeled caffeine, 24 hours. \(range). Modeled."
+            return TimelineLabels.projectionAccessibilitySummary(
+                isCaffeineMode: true,
+                windowStart: timeline.windowStart,
+                windowEnd: timeline.windowEnd,
+                clock: snapshotClock,
+                text: text
+            )
         }
         let firstT = projection.points.first?.t ?? projection.capturedAt
         let lastT = projection.points.last?.t ?? projection.capturedAt
-        let range = TimelineLabels.windowRange(start: firstT, end: lastT, clock: snapshotClock, text: text)
-        return "\(EnergyEstimate.title), 24 hours. \(range). Modeled."
+        return TimelineLabels.projectionAccessibilitySummary(
+            isCaffeineMode: false,
+            windowStart: firstT,
+            windowEnd: lastT,
+            clock: snapshotClock,
+            text: text
+        )
     }
 
     @ViewBuilder private func readoutView(index: Int) -> some View {
@@ -679,17 +699,10 @@ struct EnergyTimelineChart: View {
         caf: CaffeineTimeline.Point?
     ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: Metrics.sm) {
-                    Text(text.fullDateTime(displayTime)).font(.caption).foregroundStyle(Palette.textSecondary)
-                    Spacer(minLength: 0)
-                    Text(conciseKindLabel(kind)).font(.caption).foregroundStyle(Palette.textSecondary)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(text.fullDateTime(displayTime)).font(.caption).foregroundStyle(Palette.textSecondary)
-                    Text(conciseKindLabel(kind)).font(.caption).foregroundStyle(Palette.textSecondary)
-                }
-            }
+            Text("\(text.fullDateTime(displayTime)) · \(conciseKindLabel(kind))")
+                .font(.caption)
+                .foregroundStyle(Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             Label {
                 Text(TimelineLabels.missingAlertnessNote)
             } icon: {
@@ -757,7 +770,7 @@ struct EnergyTimelineChart: View {
                 if let score = alert.modeledScore {
                     return "\(kindText) · Alertness \(TimelineLabels.alertnessScoreValue(score))"
                 }
-                return kindText
+                return TimelineLabels.caffeineSecondaryWithoutAlertness(kindText: kindText)
             }
             if let caf, !caf.isNoRecord {
                 return "\(kindText) · Caffeine \(caf.valueText)"

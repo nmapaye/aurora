@@ -69,7 +69,13 @@ final class CaffeineTimelineUITests: XCTestCase {
 
         let curve = app.otherElements["assistant-energy-curve"]
         XCTAssertTrue(curve.waitForExistence(timeout: 8))
+        XCTAssertTrue(curve.label.hasPrefix("Estimated caffeine,"))
         XCTAssertTrue(curve.label.contains("Modeled."))
+        XCTAssertFalse(curve.label.localizedCaseInsensitiveContains("modeled alertness"))
+        let cardTitle = app.staticTexts["assistant-card-energyProjection"]
+        XCTAssertTrue(cardTitle.waitForExistence(timeout: 5))
+        XCTAssertTrue(cardTitle.label.hasPrefix("Estimated caffeine · "))
+        XCTAssertFalse(cardTitle.label.localizedCaseInsensitiveContains("modeled alertness"))
         // Default text size stays compact without rendering the AccessibilityXXXL summary block.
         XCTAssertFalse(app.otherElements["timeline-accessible-summary"].exists)
         // Energy outlook is hidden in Caffeine mode because it summarizes Alertness.
@@ -78,6 +84,8 @@ final class CaffeineTimelineUITests: XCTestCase {
         let picker = app.segmentedControls["timeline-mode-picker"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.buttons["Alertness"].tap()
+        XCTAssertEqual(cardTitle.label, "Modeled alertness · 24 hours")
+        XCTAssertTrue(curve.label.hasPrefix("Modeled alertness, 24 hours."))
         let alertnessValue = (curve.value as? String) ?? ""
         XCTAssertTrue(alertnessValue.contains("Alertness estimate"))
         XCTAssertTrue(alertnessValue.contains("/100"))
@@ -89,6 +97,7 @@ final class CaffeineTimelineUITests: XCTestCase {
         XCTAssertTrue(outlook.label.contains("Waking hours"))
 
         picker.buttons["Caffeine"].tap()
+        XCTAssertTrue(cardTitle.label.hasPrefix("Estimated caffeine · "))
         XCTAssertFalse(app.descendants(matching: .any)["assistant-energy-outlook"].exists)
         let caffeineValue = (curve.value as? String) ?? ""
         XCTAssertTrue(caffeineValue.contains("mg"))
@@ -157,7 +166,11 @@ final class CaffeineTimelineUITests: XCTestCase {
 
         let curve = app.otherElements["assistant-energy-curve"]
         XCTAssertTrue(curve.waitForExistence(timeout: 8))
+        XCTAssertTrue(curve.label.hasPrefix("Estimated caffeine, 24 hours."))
         XCTAssertTrue(curve.label.contains("Modeled."))
+        let cardTitle = app.staticTexts["assistant-card-energyProjection"]
+        XCTAssertTrue(cardTitle.waitForExistence(timeout: 5))
+        XCTAssertEqual(cardTitle.label, "Estimated caffeine · 24 hours")
         // Default text size stays compact without rendering the AccessibilityXXXL summary block.
         XCTAssertFalse(app.otherElements["timeline-accessible-summary"].exists)
         XCTAssertFalse(app.staticTexts["No score"].exists)
@@ -176,6 +189,7 @@ final class CaffeineTimelineUITests: XCTestCase {
         XCTAssertTrue(picker.exists)
         for _ in 0..<4 where !picker.isHittable { app.swipeDown() }
         picker.buttons["Alertness"].tap()
+        XCTAssertEqual(cardTitle.label, "Modeled alertness · 24 hours")
         XCTAssertFalse(app.staticTexts["No score"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["assistant-energy-outlook"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["timeline-alertness-missing-sleep"].waitForExistence(timeout: 3))
@@ -198,7 +212,12 @@ final class CaffeineTimelineUITests: XCTestCase {
 
         let curve = app.otherElements["assistant-energy-curve"]
         XCTAssertTrue(curve.waitForExistence(timeout: 8))
+        XCTAssertTrue(curve.label.hasPrefix("Estimated caffeine,"))
         XCTAssertTrue(curve.label.contains("Modeled."))
+        let cardTitle = app.staticTexts["assistant-card-energyProjection"]
+        XCTAssertTrue(cardTitle.waitForExistence(timeout: 5))
+        XCTAssertTrue(cardTitle.label.hasPrefix("Estimated caffeine · "))
+        XCTAssertFalse(cardTitle.label.localizedCaseInsensitiveContains("modeled alertness"))
         XCTAssertTrue(app.buttons["timeline-mode-caffeine"].exists)
         XCTAssertTrue(app.buttons["timeline-mode-alertness"].exists)
         XCTAssertTrue(app.staticTexts["timeline-caffeine-axis-unit"].exists)
@@ -226,6 +245,8 @@ final class CaffeineTimelineUITests: XCTestCase {
         for _ in 0..<6 where !alertnessButton.isHittable { app.swipeDown() }
         XCTAssertTrue(alertnessButton.exists)
         alertnessButton.tap()
+        XCTAssertEqual(cardTitle.label, "Modeled alertness · 24 hours")
+        XCTAssertTrue(curve.label.hasPrefix("Modeled alertness, 24 hours."))
         XCTAssertTrue(curve.label.contains("Modeled."))
         XCTAssertTrue(summary.exists)
         XCTAssertTrue(summary.staticTexts.containing(

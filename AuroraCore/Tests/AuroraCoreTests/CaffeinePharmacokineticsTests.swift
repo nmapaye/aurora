@@ -626,4 +626,64 @@ import Testing
             #expect(CopyRules.violations(in: line).isEmpty, "CopyRules violation: \(line)")
         }
     }
+
+    @Test func modeTruthfulTitlesDurationsSummariesAndMissingAlertnessCopy() {
+        let clock = LocalClock(timeZone: la)
+        let enUS = Locale(identifier: "en_US")
+        let text = DateText.localized(locale: enUS, timeZone: la)
+
+        // Window durations report actual elapsed span cleanly rather than hardcoding 24 hours.
+        let exactStart = instant(in: la, 2026, 12, 7, 13, 30)
+        let exactEnd = exactStart + 24 * hourMs
+        let extendedEnd = instant(in: la, 2026, 12, 8, 15, 49) // 26h 19m after Dec 7 1:30 PM PST
+        let fallBackCrossStart = instant(in: la, 2026, 10, 31, 23, 0)
+        let fallBackCrossEnd = instant(in: la, 2026, 11, 1, 23, 0) // 25 elapsed hours across DST fall-back
+        let springForwardCrossStart = instant(in: la, 2026, 3, 7, 23, 0)
+        let springForwardCrossEnd = instant(in: la, 2026, 3, 8, 23, 0) // 23 elapsed hours across DST spring-forward
+
+        #expect(TimelineLabels.windowDurationLabel(start: exactStart, end: exactEnd) == "24 hours")
+        #expect(TimelineLabels.windowDurationLabel(start: exactStart, end: extendedEnd) == "26h 19m")
+        #expect(TimelineLabels.windowDurationLabel(start: fallBackCrossStart, end: fallBackCrossEnd) == "25 hours")
+        #expect(TimelineLabels.windowDurationLabel(start: springForwardCrossStart, end: springForwardCrossEnd) == "23 hours")
+
+        // Caffeine mode title never says "Modeled alertness" and describes the real interval.
+        let cafExactTitle = TimelineLabels.projectionCardTitle(isCaffeineMode: true, windowStart: exactStart, windowEnd: exactEnd)
+        let cafExtendedTitle = TimelineLabels.projectionCardTitle(isCaffeineMode: true, windowStart: exactStart, windowEnd: extendedEnd)
+        let alertTitle = TimelineLabels.projectionCardTitle(isCaffeineMode: false, windowStart: exactStart, windowEnd: exactEnd)
+        #expect(cafExactTitle == "Estimated caffeine · 24 hours")
+        #expect(cafExtendedTitle == "Estimated caffeine · 26h 19m")
+        #expect(!cafExtendedTitle.localizedCaseInsensitiveContains("alertness"))
+        #expect(alertTitle == "Modeled alertness · 24 hours")
+
+        // Spoken / VoiceOver accessibility summary matches mode and actual interval.
+        let cafSummary = norm(TimelineLabels.projectionAccessibilitySummary(
+            isCaffeineMode: true,
+            windowStart: exactStart,
+            windowEnd: extendedEnd,
+            clock: clock,
+            text: text
+        ))
+        let alertSummary = norm(TimelineLabels.projectionAccessibilitySummary(
+            isCaffeineMode: false,
+            windowStart: exactStart,
+            windowEnd: exactEnd,
+            clock: clock,
+            text: text
+        ))
+        #expect(cafSummary == "Estimated caffeine, 26h 19m. Dec 7, 1:30 PM – Dec 8, 3:49 PM. Modeled.")
+        #expect(!cafSummary.contains("24 hours"))
+        #expect(!cafSummary.localizedCaseInsensitiveContains("alertness"))
+        #expect(alertSummary.hasPrefix("Modeled alertness, 24 hours."))
+        #expect(alertSummary.hasSuffix("Modeled."))
+
+        // Unscored caffeine secondary line avoids bare "Now" and fabricated/zero scores.
+        let secondary = TimelineLabels.caffeineSecondaryWithoutAlertness(kindText: "Now")
+        #expect(secondary == "Now · Alertness needs sleep")
+        #expect(!secondary.contains("/100"))
+        #expect(!secondary.contains("No score"))
+
+        for line in [cafExactTitle, cafExtendedTitle, alertTitle, cafSummary, alertSummary, secondary] {
+            #expect(CopyRules.violations(in: line).isEmpty, "CopyRules violation: \(line)")
+        }
+    }
 }

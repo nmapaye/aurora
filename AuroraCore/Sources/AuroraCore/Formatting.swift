@@ -114,6 +114,45 @@ public enum TimelineLabels {
         "\(alertnessEstimateLabel) \(alertnessScoreValue(score))"
     }
 
+    public static func windowDurationLabel(start: Millis, end: Millis) -> String {
+        let totalMinutes = max(0, jsRoundInt((end - start) / minuteMs))
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+        if minutes == 0 {
+            return plural(hours, "hour")
+        }
+        if hours == 0 {
+            return "\(minutes)m"
+        }
+        return "\(hours)h \(minutes)m"
+    }
+
+    public static func projectionCardTitle(
+        isCaffeineMode: Bool,
+        windowStart: Millis,
+        windowEnd: Millis
+    ) -> String {
+        let prefix = isCaffeineMode ? "Estimated caffeine" : EnergyEstimate.title
+        return "\(prefix) · \(windowDurationLabel(start: windowStart, end: windowEnd))"
+    }
+
+    public static func projectionAccessibilitySummary(
+        isCaffeineMode: Bool,
+        windowStart: Millis,
+        windowEnd: Millis,
+        clock: LocalClock,
+        text: DateText
+    ) -> String {
+        let prefix = isCaffeineMode ? "Estimated caffeine" : EnergyEstimate.title
+        let duration = windowDurationLabel(start: windowStart, end: windowEnd)
+        let range = windowRange(start: windowStart, end: windowEnd, clock: clock, text: text)
+        return "\(prefix), \(duration). \(range). Modeled."
+    }
+
+    public static func caffeineSecondaryWithoutAlertness(kindText: String) -> String {
+        "\(kindText) · Alertness needs sleep"
+    }
+
     /// True when two instants fall on different local calendar days in `clock.timeZone`.
     public static func spansMultipleDays(start: Millis, end: Millis, clock: LocalClock) -> Bool {
         clock.dayKey(start) != clock.dayKey(end)

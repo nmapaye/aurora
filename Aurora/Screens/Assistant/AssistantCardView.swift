@@ -27,6 +27,7 @@ struct AssistantCardView: View {
     @State private var justSaved = false
     @State private var editingWakeReminders = false
     @State private var showModelDetails = false
+    @State private var projectionMode: EnergyTimelineChart.DisplayMode?
 
     private enum CardField: Hashable { case amount, source, note, search }
 
@@ -163,8 +164,28 @@ struct AssistantCardView: View {
     }
     /// The symbol is decoration: VoiceOver would read its own name ("Do Not
     /// Disturb" for the moon), so only the title is spoken.
+    private var displayedTitle: String {
+        guard card.kind == .energyProjection,
+              let energy = card.energy,
+              let projection = energy.projection,
+              !projection.points.isEmpty else {
+            return card.title
+        }
+        if activeProjectionMode(for: energy) == .caffeine, let tl = energy.caffeineTimeline {
+            return TimelineLabels.projectionCardTitle(isCaffeineMode: true, windowStart: tl.windowStart, windowEnd: tl.windowEnd)
+        }
+        let firstT = projection.points.first?.t ?? projection.capturedAt
+        let lastT = projection.points.last?.t ?? projection.capturedAt
+        return TimelineLabels.projectionCardTitle(isCaffeineMode: false, windowStart: firstT, windowEnd: lastT)
+    }
+
+    private func activeProjectionMode(for energy: EnergySnapshot) -> EnergyTimelineChart.DisplayMode {
+        let desired = projectionMode ?? EnergyTimelineChart.defaultMode(for: energy)
+        return (desired == .caffeine && energy.caffeineTimeline == nil) ? .alertness : desired
+    }
+
     private var title: some View {
-        Label { Text(card.title) } icon: { Image(systemName: symbol).accessibilityHidden(true) }
+        Label { Text(displayedTitle) } icon: { Image(systemName: symbol).accessibilityHidden(true) }
             .font(Typography.cardTitle)
             .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
             // One header element: automation can otherwise find the symbol
@@ -502,11 +523,16 @@ struct AssistantCardView: View {
     @ViewBuilder private var projection: some View {
         if let energy = card.energy, let projection = energy.projection, !projection.points.isEmpty {
             if let line = card.projectionStatusLine { Text(line).font(.footnote).foregroundStyle(Palette.destructive) }
+            let modeBinding = Binding(
+                get: { activeProjectionMode(for: energy) },
+                set: { projectionMode = $0 }
+            )
             let chart = EnergyTimelineChart(
                 snapshot: energy,
                 projection: projection,
                 text: snapshotText,
                 timeZone: snapshotClock.timeZone,
+                mode: modeBinding,
                 onOpenModelDetails: { showModelDetails = true }
             )
             chart
