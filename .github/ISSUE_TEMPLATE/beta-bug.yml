@@ -1,13 +1,13 @@
 name: Beta bug
-description: Report an Aurora beta issue using synthetic, non-sensitive details.
+description: Report an Aurora beta issue using synthetic, shareable details.
 title: "[Beta] "
 body:
   - type: markdown
     attributes:
       value: |
-        For security issues, follow SECURITY.md instead of posting publicly.
-        Do not include Health records, calendar details, conversation dumps, CSVs,
-        account information or credentials. Use Sample Data or synthetic examples.
+        For security issues, follow SECURITY.md for a private report.
+        Keep Health records, calendar details, conversation dumps, CSVs,
+        account information and credentials private. Use Sample Data or synthetic examples.
   - type: input
     id: build
     attributes:
@@ -42,6 +42,6 @@ body:
       options:
         - Sample Data
         - Synthetic manual records
-        - Optional connection (describe without sharing private records)
+        - Optional connection (describe it in general terms, keeping private records private)
     validations:
       required: true

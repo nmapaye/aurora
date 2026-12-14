@@ -110,7 +110,6 @@ public struct HealthSleepReadFilter: Equatable, Sendable {
 
 public enum HealthImport {
     public static let refreshDays: Double = 30
-    public static let onboardingImportDays: Double = 14
     /// Foreground refreshes run at most this often.
     public static let refreshIntervalMs: Millis = 15 * minuteMs
 

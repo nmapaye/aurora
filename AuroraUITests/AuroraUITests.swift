@@ -11,8 +11,16 @@ final class AuroraUITests: XCTestCase {
     /// Skips the story and the optional setup questions without requesting
     /// Health or calendar access, then finishes.
     private func finishSetup() {
-        tapWhenReady(app.buttons["onboarding-skip-story"], timeout: 15)
+        let skipStory = app.buttons["onboarding-skip-story"]
+        tapWhenReady(skipStory, timeout: 15)
         let skipAll = app.buttons["setup-skip-all"]
+        // CI's iPad (run 47701184407) dropped this tap, so Skip to the end
+        // never appeared. The story's Skip only shows on the story, so a
+        // second tap can't skip anything else.
+        if !skipAll.waitForExistence(timeout: 5), skipStory.exists {
+            attachScreenshot("First Skip story tap was ignored")
+            tapWhenReady(skipStory)
+        }
         tapWhenReady(skipAll)
         let finish = app.buttons["setup-finish"]
         // CI's iPhone once ignored this tap at the button's centre, leaving
@@ -37,10 +45,17 @@ final class AuroraUITests: XCTestCase {
         capture.lifetime = .keepAlways
         add(capture)
     }
-    private func tapWhenReady(_ element: XCUIElement, timeout: TimeInterval = 5) {
-        XCTAssertTrue(element.waitForExistence(timeout: timeout))
+    /// 15 s by default: on capacity-starved CI Macs (Dec 2026) a ready control
+    /// took longer than 5 s to report hittable. A ready control still taps at once.
+    private func tapWhenReady(_ element: XCUIElement, timeout: TimeInterval = 15) {
+        XCTAssertTrue(element.waitForExistence(timeout: timeout), "\(element.identifier) did not appear within \(Int(timeout)) s")
         let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: timeout), .completed)
+        if XCTWaiter.wait(for: [hittable], timeout: timeout) != .completed {
+            // One line, so CI's log shows what was in the way.
+            let systemAlerts = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count
+            XCTFail("\(element.identifier) not hittable within \(Int(timeout)) s; frame \(element.frame), app alerts \(app.alerts.count), system alerts \(systemAlerts)")
+            return
+        }
         element.tap()
     }
     /// Taps a field and types once it really has keyboard focus. On a large
@@ -58,10 +73,13 @@ final class AuroraUITests: XCTestCase {
                 forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)),
                 withVelocity: .slow, thenHoldForDuration: 0.05)
         }
-        for _ in 0..<3 {
+        var ownsFocus = false
+        for _ in 0..<4 where !ownsFocus {
             field.tap()
-            if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: field)], timeout: 2) == .completed { break }
+            ownsFocus = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: field)], timeout: 5) == .completed
         }
+        // Typing into a field without focus throws away the reason; say which field.
+        XCTAssertTrue(ownsFocus, "\(field.identifier) never took keyboard focus")
         field.typeText(text)
     }
     private func tapQuick(_ label: String) {
@@ -684,6 +702,7 @@ final class AuroraUITests: XCTestCase {
         // recording shows the caret and keyboard while AX briefly reports
         // an infinite, empty frame for the entire window. Do not ask AX to
         // hit-test that frame, or re-tap a field that already owns focus.
+        let appWindow = app.windows.firstMatch
         let readyForFocus = NSPredicate { _, _ in
             if focusedInput.exists { return true }
             // Resolve existence and geometry together. Separate `exists`
@@ -692,6 +711,12 @@ final class AuroraUITests: XCTestCase {
             guard let snapshot = try? input.snapshot() else { return false }
             let frame = snapshot.frame
             guard frame.minX.isFinite, frame.minY.isFinite, !frame.isEmpty else { return false }
+            // isHittable fails the test outright ("Activation point invalid")
+            // when the field's centre is outside the window, as it is for a
+            // moment while the keyboard moves the composer (CI, Dec 2026).
+            // Treat that as not ready yet and check again.
+            guard let window = try? appWindow.snapshot(),
+                  window.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
             return input.isHittable
         }
         var ownsFocus = false

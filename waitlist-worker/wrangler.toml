@@ -1,0 +1,12 @@
+name = "aurora-waitlist"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "aurora-waitlist"
+database_id = "4a455d4c-32dd-41fa-a8c8-5e994cfe34ef"
+
+# Secret, set with `wrangler secret put TURNSTILE_SECRET` or in the dashboard:
+# TURNSTILE_SECRET = Turnstile widget secret key for aurora.nmapaye.com
