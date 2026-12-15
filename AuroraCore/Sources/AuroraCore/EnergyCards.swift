@@ -70,7 +70,7 @@ public struct EnergySnapshot: Codable, Equatable, Sendable {
     /// Extended caffeine timeline and bedtime estimate. Present on the 24-hour card only.
     public var caffeineTimeline: CaffeineTimeline? = nil
 
-    public static func capture(state: AppState, now: Millis, clock: LocalClock, includeProjection: Bool) -> EnergySnapshot {
+    public static func capture(state: AppState, now: Millis, clock: LocalClock, includeProjection: Bool, includeCaffeineTimeline: Bool = true) -> EnergySnapshot {
         let inputs = EstimateInputs(prefs: state.prefs, clock: clock)
         let known = EnergyProjection.knownRecords(doses: state.doses, sleeps: state.sleeps, at: now)
         // One input set for the headline, evidence, observations and the
@@ -78,7 +78,7 @@ public struct EnergySnapshot: Codable, Equatable, Sendable {
         // is only given these records.
         let estimate = EnergyEstimate.capture(at: now, doses: known.doses, sleeps: known.sleeps, inputs: inputs)
         let projection = includeProjection ? EnergyProjection.build(now: now, doses: state.doses, sleeps: state.sleeps, inputs: inputs) : nil
-        let caffeineTimeline = includeProjection ? CaffeineTimeline.build(state: state, now: now, clock: clock) : nil
+        let caffeineTimeline = includeProjection && includeCaffeineTimeline ? CaffeineTimeline.build(state: state, now: now, clock: clock) : nil
         let windowStart = projection?.points.first?.t ?? now - dayMs
         let caffeine = known.doses.filter { $0.timestamp >= windowStart }.map {
             EnergyObservation(id: $0.id, kind: .caffeine, source: .of(doseID: $0.id), start: $0.timestamp, end: $0.timestamp, mg: $0.mg)

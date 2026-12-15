@@ -31,8 +31,25 @@ public struct AssistantCard: Codable, Equatable, Sendable {
     }
     public struct Series: Codable, Equatable, Identifiable, Sendable {
         public var metric: String; public var days: Int; public var unit: String
-        public var summary: String; public var comparison: String; public var points: [Point]
+        public var summary: String; public var comparison: String
+        public var comparisonDetail: String? = nil
+        public var points: [Point]
         public var id: String { "\(metric):\(days)" }
+
+        /// Hides legacy "insufficient data" comparison lectures while preserving
+        /// real comparison copy for eligible periods.
+        public var visibleComparison: String? {
+            guard !comparison.isEmpty else { return nil }
+            if comparison.hasPrefix("A comparison with the previous ") && comparison.contains("appears once each period has") {
+                return nil
+            }
+            return comparison
+        }
+
+        public var visibleComparisonDetail: String? {
+            guard visibleComparison != nil, let detail = comparisonDetail, !detail.isEmpty else { return nil }
+            return detail
+        }
     }
     public struct Record: Codable, Equatable, Identifiable, Sendable {
         public var id: String; public var kind: String; public var title: String
@@ -104,6 +121,49 @@ public struct AssistantCard: Codable, Equatable, Sendable {
 }
 
 extension AssistantCard {
+    public struct CaptureChrome: Equatable, Sendable {
+        public var showsCaptured: Bool
+        public var showsRefresh: Bool
+        public init(showsCaptured: Bool, showsRefresh: Bool) {
+            self.showsCaptured = showsCaptured
+            self.showsRefresh = showsRefresh
+        }
+    }
+
+    /// Snapshot cards keep accurate capture timestamps and working Refresh;
+    /// forms, saved receipts, exports, and static prompt cards drop inert/redundant chrome.
+    /// Closed/expired/failed drafts keep Refresh so interrupted drafts can be restarted.
+    public func captureChrome(draftActive: Bool) -> CaptureChrome {
+        switch kind {
+        case .clarification, .welcome, .capabilities, .repeatDrink, .caffeineAtTime, .exports, .receipt:
+            return CaptureChrome(showsCaptured: false, showsRefresh: false)
+        case .caffeineDraft, .sleepDraft, .energyCheckIn:
+            if draftActive || state == .saved || state == .discarded || state == .undone {
+                return CaptureChrome(showsCaptured: false, showsRefresh: false)
+            }
+            return CaptureChrome(showsCaptured: false, showsRefresh: refreshIntent != nil)
+        case .energy, .energyProjection, .trends, .calendar, .reaction, .history, .briefing, .reminders, .cutoffScenario:
+            return CaptureChrome(showsCaptured: true, showsRefresh: refreshIntent != nil)
+        }
+    }
+
+    /// Briefing omits "Caffeine · today" when no caffeine record exists,
+    /// while preserving any valid recorded entry (including 0 mg).
+    public var briefingDisplayMetrics: [Metric] {
+        guard kind == .briefing else { return metrics }
+        return metrics.filter { !($0.id == "caffeine" && $0.missing) }
+    }
+
+    /// Drops redundant "Recorded entries" or "Manual" footers on recorded
+    /// briefing metrics while keeping Sample Data, Health, scale, and missing lines.
+    public static func briefingSourceText(for metric: Metric) -> String? {
+        if metric.source.isEmpty || metric.source == "Recorded entries" { return nil }
+        if (metric.id == "caffeine" || metric.id == "sleep") && !metric.missing && metric.source == "Manual" {
+            return nil
+        }
+        return metric.source
+    }
+
     /// The 24-hour card's one text line, or nil for no row at all (no blank
     /// space, no empty VoiceOver element). With a curve, only a failure says
     /// anything; without one, the summary or the refresh line.
@@ -151,13 +211,14 @@ public enum AssistantCards {
             let sleepIDs = known.sleeps.filter { $0.end > now - dayMs }.map(\.id)
             card.metrics = [
                 .init(id: "sleep", label: "Sleep · last 24 hours", value: hours > 0 ? formatSleepHours(hours) : "No record", source: sleepIDs.contains(where: RecordID.isSample) ? "Includes Sample Data" : sleepIDs.map { SleepModel.sourceLabel(id: $0) }.uniqued().joined(separator: " · "), missing: hours <= 0),
-                .init(id: "caffeine", label: "Caffeine · today", value: today.isEmpty ? "No record" : "\(numberText(today.reduce(0) { $0 + $1.mg })) mg", source: RecordSource.of(ids: today.map(\.id))?.rawValue ?? "Recorded entries", missing: today.isEmpty),
+                .init(id: "caffeine", label: "Caffeine · today", value: today.isEmpty ? "No record" : "\(numberText(today.reduce(0) { $0 + $1.mg })) mg", source: RecordSource.of(ids: today.map(\.id))?.rawValue ?? "", missing: today.isEmpty),
                 // With no score, the source names the missing record instead of a scale.
                 .init(id: "alertness", label: EnergyEstimate.title, value: estimate.score.map { "\($0)" } ?? "Needs sleep", source: estimate.score == nil ? EnergyEstimate.missingSleepLine : EnergyEstimate.scaleLabel, detail: EnergyEstimate.capture(at: now, doses: known.doses, sleeps: known.sleeps, inputs: .init(prefs: state.prefs, clock: clock)).summary, missing: estimate.score == nil)
             ]
             card.summary = ""
             if kind == .energy {
-                let snapshot = EnergySnapshot.capture(state: state, now: now, clock: clock, includeProjection: false)
+                // The compact curve draws alertness only; the timeline card has drinks.
+                let snapshot = EnergySnapshot.capture(state: state, now: now, clock: clock, includeProjection: true, includeCaffeineTimeline: false)
                 card.energy = snapshot
                 let evidence = snapshot.estimate.evidence
                 card.metrics.insert(.init(
@@ -185,7 +246,16 @@ public enum AssistantCards {
         case .trends:
             for days in [7, 30] {
                 let p = Insights.presentation(doses: state.doses, vigilanceSessions: state.vigilanceSessions, range: days == 7 ? .week : .month, now: now, clock: clock, text: text)
-                card.series.append(.init(metric: "Caffeine", days: days, unit: "mg", summary: p.accessibilitySummary, comparison: p.trend.text, points: p.points.map { point in
+                let comparison: String
+                let comparisonDetail: String?
+                if case .compared(_, _, _, _, let text, let detail) = p.trend {
+                    comparison = text
+                    comparisonDetail = detail
+                } else {
+                    comparison = ""
+                    comparisonDetail = nil
+                }
+                card.series.append(.init(metric: "Caffeine", days: days, unit: "mg", summary: p.accessibilitySummary, comparison: comparison, comparisonDetail: comparisonDetail, points: p.points.map { point in
                     let r = Insights.describeChartDay(point, text: text)
                     return .init(date: point.date, value: point.mg.map(Double.init), detail: r.value, sample: point.source?.includesSample ?? false)
                 }))

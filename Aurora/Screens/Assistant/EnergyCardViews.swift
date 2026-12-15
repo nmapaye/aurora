@@ -95,10 +95,16 @@ struct EnergyEvidenceSections: View {
 /// instead, with no scale for a value that doesn't exist.
 struct EnergyMetricHero: View {
     let item: AssistantCard.Metric
+    var sourceOverride: String? = nil
+    var showsOutOfHundred = false
 
     /// Cards captured before the missing line existed say "Modeled" there.
     private var missingLine: String {
         item.source.hasPrefix("No ") ? item.source : EnergyEstimate.missingSleepLine
+    }
+
+    private var displayedSource: String {
+        sourceOverride ?? item.source
     }
 
     var body: some View {
@@ -113,8 +119,13 @@ struct EnergyMetricHero: View {
         } else {
             VStack(alignment: .leading, spacing: Metrics.xxs) {
                 Text(item.label).font(Typography.label).foregroundStyle(Palette.textSecondary)
-                Text(item.value).font(Typography.heroValue).monospacedDigit()
-                if !item.source.isEmpty { Text(item.source).font(Typography.source).foregroundStyle(Palette.textSecondary) }
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(item.value).font(Typography.heroValue).monospacedDigit()
+                    if showsOutOfHundred {
+                        Text("/100").font(Typography.label).foregroundStyle(Palette.textSecondary).monospacedDigit()
+                    }
+                }
+                if !displayedSource.isEmpty { Text(displayedSource).font(Typography.source).foregroundStyle(Palette.textSecondary) }
             }
             .accessibilityElement(children: .combine)
         }
@@ -148,21 +159,20 @@ struct EnergyRecordedByYou: View {
     let text: DateText
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.xs) {
-            SectionLabel(text: "Recorded by You")
-            if snapshot.checkIns.isEmpty && snapshot.reactions.isEmpty {
-                Text("No check-ins or Reaction Tests in this window.").font(.footnote).foregroundStyle(Palette.textSecondary)
-            }
-            ForEach(snapshot.checkIns) { checkIn in
-                CheckInRow(checkIn: checkIn, text: text)
-            }
-            ForEach(snapshot.reactions) { test in
-                VStack(alignment: .leading, spacing: Metrics.xxs) {
-                    Text("\(test.title) · \(test.score)" + (test.displayLabel.map { " · \($0)" } ?? "")).font(.subheadline.weight(.medium)).monospacedDigit()
-                    Text((test.sample ? "Sample Data" : "Recorded") + " · " + text.fullDateTime(test.completedAt))
-                        .font(Typography.source).foregroundStyle(Palette.textSecondary)
+        if !snapshot.checkIns.isEmpty || !snapshot.reactions.isEmpty {
+            VStack(alignment: .leading, spacing: Metrics.xs) {
+                SectionLabel(text: "Recorded by You")
+                ForEach(snapshot.checkIns) { checkIn in
+                    CheckInRow(checkIn: checkIn, text: text)
                 }
-                .accessibilityElement(children: .combine)
+                ForEach(snapshot.reactions) { test in
+                    VStack(alignment: .leading, spacing: Metrics.xxs) {
+                        Text("\(test.title) · \(test.score)" + (test.displayLabel.map { " · \($0)" } ?? "")).font(.subheadline.weight(.medium)).monospacedDigit()
+                        Text((test.sample ? "Sample Data" : "Recorded") + " · " + text.fullDateTime(test.completedAt))
+                            .font(Typography.source).foregroundStyle(Palette.textSecondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
             }
         }
     }
@@ -199,6 +209,10 @@ struct EnergyTimelineChart: View {
     let text: DateText
     let timeZone: TimeZone
     @Binding var mode: DisplayMode
+    /// The Energy card's short alertness curve: no mode picker, jumps or
+    /// outlook, which stay on the full timeline card.
+    var compact = false
+    var identifier = "assistant-energy-curve"
     var onOpenModelDetails: (() -> Void)? = nil
 
     static func defaultMode(for snapshot: EnergySnapshot) -> DisplayMode {
@@ -259,13 +273,17 @@ struct EnergyTimelineChart: View {
         projection: EnergyProjection,
         text: DateText,
         timeZone: TimeZone,
-        mode: Binding<DisplayMode>,
+        mode: Binding<DisplayMode> = .constant(.alertness),
+        compact: Bool = false,
+        identifier: String = "assistant-energy-curve",
         onOpenModelDetails: (() -> Void)? = nil
     ) {
         self.snapshot = snapshot
         self.projection = projection
         self.text = text
         self.timeZone = timeZone
+        self.compact = compact
+        self.identifier = identifier
         _mode = mode
         self.onOpenModelDetails = onOpenModelDetails
 
@@ -345,10 +363,16 @@ struct EnergyTimelineChart: View {
         }
     }
 
+    private var chartHeight: CGFloat {
+        compact
+            ? (wide ? 160 : (typeSize.isAccessibilitySize ? 176 : 136))
+            : (wide || isAccessibilityText ? 240 : 192)
+    }
+
     var body: some View {
         let index = currentIndex
         VStack(alignment: .leading, spacing: Metrics.sm) {
-            if timeline != nil { modeBar }
+            if timeline != nil, !compact { modeBar }
             readoutView(index: index)
             if mode == .caffeine, let drinkCurve = selectedDrinkCurve {
                 selectedDrinkSummaryView(drinkCurve)
@@ -360,13 +384,13 @@ struct EnergyTimelineChart: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("timeline-caffeine-axis-unit")
             }
-            if mode == .alertness {
+            if mode == .alertness, !compact {
                 Text("Higher means more alert. Estimated from sleep, time of day and active caffeine.")
                     .font(.footnote).foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             activeChart(highlight: index)
-                .frame(height: wide ? 240 : (isAccessibilityText ? 240 : 192))
+                .frame(height: chartHeight)
                 .environment(\.timeZone, timeZone)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilitySummary)
@@ -380,9 +404,9 @@ struct EnergyTimelineChart: View {
                     }
                     selected = nil
                 }
-                .accessibilityIdentifier("assistant-energy-curve")
-            if isAccessibilityText { accessiblePlotSummary }
-            if let timeline { quickJumpControls(timeline) }
+                .accessibilityIdentifier(identifier)
+            if isAccessibilityText, !compact { accessiblePlotSummary }
+            if let timeline, !compact { quickJumpControls(timeline) }
             legend
             if mode == .alertness, let outlook = snapshot.outlook {
                 EnergyOutlookView(outlook: outlook, text: text, clock: snapshotClock)
@@ -1457,9 +1481,15 @@ struct EnergyTimelineChart: View {
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, values: isAccessibilityText ? [0, 100] : [0, 50, 100]) { _ in
+            AxisMarks(position: .leading, values: isAccessibilityText ? [0, 100] : [0, 50, 100]) { value in
                 AxisGridLine().foregroundStyle(Palette.separator)
-                AxisValueLabel()
+                if let score = value.as(Int.self) {
+                    AxisValueLabel {
+                        Text("\(score)")
+                            .font(.caption.monospacedDigit())
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    }
+                }
             }
         }
         .chartXSelection(value: $selected)
@@ -1583,14 +1613,15 @@ struct EnergyOutlookView: View {
     let text: DateText
     var clock: LocalClock = .current
     @Environment(\.locale) private var locale
+    var compact = false
 
     var body: some View {
         let lines = outlook.lines(text: text)
         if !lines.isEmpty {
             let scope = outlook.scopeSummary(clock: clock, locale: locale)
-            VStack(alignment: .leading, spacing: Metrics.xs) {
-                Text(EnergyOutlook.summaryTitle).font(Typography.label).foregroundStyle(Palette.textSecondary)
-                if !scope.isEmpty {
+            VStack(alignment: .leading, spacing: compact ? Metrics.xxs : Metrics.xs) {
+                if !compact { Text(EnergyOutlook.summaryTitle).font(Typography.label).foregroundStyle(Palette.textSecondary) }
+                if !compact, !scope.isEmpty {
                     Text(scope)
                         .font(Typography.source)
                         .foregroundStyle(Palette.textSecondary)
@@ -1599,8 +1630,9 @@ struct EnergyOutlookView: View {
                 ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                     // The line says highest or lowest; the arrow is decoration.
                     Label { Text(line) } icon: { Image(systemName: symbol(index, line)).accessibilityHidden(true) }
-                        .font(Typography.evidence.monospacedDigit())
-                        .foregroundStyle(Palette.textPrimary)
+                        .font((compact ? Font.footnote : Typography.evidence).monospacedDigit())
+                        .foregroundStyle(compact ? Palette.textSecondary : Palette.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if outlook.includesSample {
                     SampleDataBadge()
@@ -1615,6 +1647,77 @@ struct EnergyOutlookView: View {
         if line.hasPrefix("Highest") { return "arrow.up.right" }
         if line.hasPrefix("Lowest") { return "arrow.down.right" }
         return "calendar.badge.clock"
+    }
+}
+
+/// Consolidated provenance, model breakdown, and limitations for "Your energy signals",
+/// shown behind a single unobtrusive info button instead of three inline disclosures.
+struct EnergyInfoSheet: View {
+    let card: AssistantCard
+    let text: DateText
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Metrics.lg) {
+                    let recorded = card.metrics.filter { $0.id != "alertness" }
+                    if !recorded.isEmpty {
+                        VStack(alignment: .leading, spacing: Metrics.xs) {
+                            SectionLabel(text: "What’s recorded")
+                            Card {
+                                ForEach(Array(recorded.enumerated()), id: \.element.id) { index, metric in
+                                    EnergyMetricHero(item: metric)
+                                    if index < recorded.count - 1 { Divider() }
+                                }
+                            }
+                        }
+                    }
+                    if let snapshot = card.energy {
+                        VStack(alignment: .leading, spacing: Metrics.xs) {
+                            SectionLabel(text: AlertnessExplanation.title)
+                            Card {
+                                EnergyEvidenceSections(
+                                    snapshot: snapshot,
+                                    text: text,
+                                    showsRecordedByYou: !snapshot.checkIns.isEmpty || !snapshot.reactions.isEmpty,
+                                    explainsScore: true
+                                )
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: Metrics.xs) {
+                            SectionLabel(text: "Method & Limits")
+                            Card {
+                                Text(EnergyExplainer.meaning)
+                                    .font(.footnote)
+                                    .foregroundStyle(Palette.textPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                ForEach(snapshot.estimate.limitations, id: \.self) { limitation in
+                                    Text(limitation.text)
+                                        .font(.footnote)
+                                        .foregroundStyle(Palette.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: Metrics.contentMaxWidth)
+                .frame(maxWidth: .infinity)
+                .padding(Metrics.lg)
+            }
+            .background(Palette.screen)
+            .navigationTitle("About Energy Signals")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("assistant-energy-info-done")
+                }
+            }
+        }
+        .pageSizedSheet()
     }
 }
 

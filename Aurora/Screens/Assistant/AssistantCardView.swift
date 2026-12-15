@@ -6,6 +6,7 @@ struct AssistantCardView: View {
     let card: AssistantCard
     @Environment(AppModel.self) private var app
     @Environment(AssistantModel.self) private var assistant
+    @Environment(Router.self) private var router
     @State private var metric = "Caffeine"
     /// The open draft's "nothing is saved yet" note, behind its info button.
     @State private var showsReviewInfo = false
@@ -28,6 +29,8 @@ struct AssistantCardView: View {
     @State private var editingWakeReminders = false
     @State private var showModelDetails = false
     @State private var projectionMode: EnergyTimelineChart.DisplayMode?
+    @State private var showsEnergyInfo = false
+    @State private var showsExportPicker = false
 
     fileprivate enum CardField: Hashable { case amount, source, note, search }
 
@@ -42,23 +45,31 @@ struct AssistantCardView: View {
     }
 
     /// The card's own summary line; energy and briefing cards say it in their
-    /// content, and an open check-in editor already states it.
+    /// content, an open check-in editor already states it, and saved receipts
+    /// state their outcome in the title without repeating "Saved.".
     private var showsSummary: Bool {
-        !card.summary.isEmpty && ![.energy, .briefing, .energyProjection].contains(card.kind) && !repeatsCheckInLabel
+        if card.kind == .receipt && card.state == .saved && ["Saved.", "Correction saved.", "Your rating, saved."].contains(card.summary) {
+            return false
+        }
+        return !card.summary.isEmpty && ![.energy, .briefing, .energyProjection].contains(card.kind) && !repeatsCheckInLabel
     }
 
     // The body is split into members so each is type-checked on its own;
     // Xcode 26.6 gave up on it as one expression.
     var body: some View {
+        let chrome = card.captureChrome(draftActive: draftActive)
         VStack(alignment: .leading, spacing: Metrics.sm) {
             cardContent
-            if card.kind != .clarification && card.kind != .welcome { captureRow }
+            if chrome.showsCaptured || chrome.showsRefresh {
+                captureRow(showsCaptured: chrome.showsCaptured, showsRefresh: chrome.showsRefresh)
+            }
         }
         .onChange(of: card.state, stateChanged)
         // Save or Discard removes the focused field, which clears focus too.
         .onChange(of: field, focusChanged)
         .onDisappear { assistant.cardFocus(message.id, focused: false) }
         .toolbar { keyboardDone }
+        .sensoryFeedback(.success, trigger: justSaved) { _, now in now }
         .sheet(item: $editingDose, content: doseEditor)
         .sheet(item: $impactDose) { dose in
             DrinkImpactSheet(dose: dose, input: DrinkImpact.Input(
@@ -79,6 +90,12 @@ struct AssistantCardView: View {
             Button("Keep editing", role: .cancel) {}
         } message: {
             Text("This entry spans more than 16 hours. Check both days and times.")
+        }
+        .sheet(isPresented: $showsEnergyInfo) {
+            EnergyInfoSheet(card: card, text: snapshotText)
+        }
+        .sheet(isPresented: $showsExportPicker) {
+            ExportPickerSheet()
         }
     }
 
@@ -120,10 +137,17 @@ struct AssistantCardView: View {
         }
     }
 
-    private var captureRow: some View {
+    private func captureRow(showsCaptured: Bool, showsRefresh: Bool) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack { captureLabel; Spacer(); refreshButton }
-            VStack(alignment: .leading, spacing: Metrics.xs) { captureLabel; refreshButton }
+            HStack {
+                if showsCaptured { captureLabel }
+                Spacer(minLength: 0)
+                if showsRefresh { refreshButton }
+            }
+            VStack(alignment: .leading, spacing: Metrics.xs) {
+                if showsCaptured { captureLabel }
+                if showsRefresh { refreshButton }
+            }
         }
     }
 
@@ -236,6 +260,20 @@ struct AssistantCardView: View {
             .accessibilityHint("Captures a current one.")
             .accessibilityIdentifier("assistant-earlier-snapshot")
         }
+        if card.kind == .energy {
+            Button { showsEnergyInfo = true } label: {
+                Label("Sources", systemImage: "info.circle")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.tint)
+                    .padding(.horizontal, Metrics.sm)
+                    .frame(minHeight: Metrics.minimumTouchTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.auroraPress)
+            .accessibilityLabel("Sources and model info")
+            .accessibilityHint("Shows recorded inputs, model breakdown, and limits.")
+            .accessibilityIdentifier("assistant-energy-info")
+        }
         if card.kind == .cutoffScenario {
             let header = CutoffScenarioCardView.header(state: card.state, active: draftActive, reminder: card.cutoff?.reminder, text: snapshotText)
             StatusBadge(text: header.text, tone: header.tone)
@@ -244,7 +282,7 @@ struct AssistantCardView: View {
             switch card.state {
             case .ready:
                 if draftActive { InfoButton(topic: "Review", isShown: $showsReviewInfo) } else { StatusBadge(text: "Closed") }
-            case .saved: SavedBadge(celebrate: justSaved)
+            case .saved: EmptyView()
             case .undone: StatusBadge(text: "Removed")
             case .expired: StatusBadge(text: card.unfinishedDrink == nil ? "Expired" : "Unfinished", tone: .warning)
             case .discarded: StatusBadge(text: "Discarded")
@@ -373,10 +411,6 @@ struct AssistantCardView: View {
         case .caffeineDraft: caffeineEditor
         case .sleepDraft: sleepEditor
         case .energy, .briefing:
-            if card.kind == .energy, !card.summary.isEmpty {
-                Text(card.summary).font(Typography.explanation).foregroundStyle(Palette.textSecondary)
-                    .accessibilityIdentifier("assistant-grounded-explanation")
-            }
             evidence
             if card.kind == .briefing {
                 if card.state == .loading { ProgressView("Reading selected commitments…") }
@@ -438,12 +472,29 @@ struct AssistantCardView: View {
                 VStack(alignment: .leading, spacing: Metrics.xxs) {
                     valueRow(row.title, row.detail, labelFont: Typography.evidence, labelColor: removed ? Palette.textSecondary : Palette.textPrimary)
                         .strikethrough(removed)
-                    Text(row.source + " · " + snapshotText.fullDateTime(row.date) + " " + (snapshotClock.timeZone.abbreviation(for: Date(timeIntervalSince1970: row.date / 1000)) ?? card.timeZone)).font(Typography.source).foregroundStyle(Palette.textSecondary)
+                    Text(receiptRecordSubtitle(row))
+                        .font(Typography.source)
+                        .foregroundStyle(Palette.textSecondary)
                 }
                 .foregroundStyle(removed ? Palette.textSecondary : Palette.textPrimary)
                 .accessibilityElement(children: .combine)
             }
-            metricRows
+            ForEach(card.metrics) { item in
+                if item.id == "health" {
+                    receiptHealthRow(item)
+                    if item.missing {
+                        Button("Open Aurora’s Apple Health") { router.showHealthConnection = true }
+                            .buttonStyle(.auroraSecondary)
+                            .accessibilityIdentifier("assistant-receipt-health-settings")
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: Metrics.xxs) {
+                        valueRow(item.label, item.value)
+                        if !item.source.isEmpty { Text(item.source).font(Typography.source).foregroundStyle(Palette.textSecondary) }
+                        if !item.detail.isEmpty { Text(item.detail).font(.footnote).foregroundStyle(Palette.textSecondary) }
+                    }.padding(.vertical, Metrics.xxs).accessibilityElement(children: .combine)
+                }
+            }
             if card.state == .saved, card.recordKind == "caffeine", let id = card.recordID,
                let dose = app.state.doses.first(where: { $0.id == id }) {
                 Button("Edit drink or time") { editingDose = .edit(dose) }
@@ -527,32 +578,45 @@ struct AssistantCardView: View {
             }.padding(.vertical, Metrics.xxs).accessibilityElement(children: .combine)
         }
     }
-    private var evidence: some View {
+    @ViewBuilder private var evidence: some View {
         VStack(alignment: .leading, spacing: Metrics.md) {
             if card.kind == .energy && card.state == .failed {
                 Text(card.summary).font(.footnote).foregroundStyle(Palette.destructive)
             }
-            // The overview: the headline number, then what it means for the day.
-            ForEach(card.metrics.filter { $0.id == "alertness" || card.kind != .energy }) { item in
-                EnergyMetricHero(item: item)
+            if card.kind == .energy {
+                let alertness = card.metrics.first { $0.id == "alertness" }
+                if let alertness, alertness.missing {
+                    EnergyMetricHero(item: alertness)
+                } else if let snapshot = card.energy, let projection = snapshot.projection,
+                          projection.points.contains(where: { $0.modeledScore != nil }) {
+                    EnergyTimelineChart(
+                        snapshot: snapshot,
+                        projection: projection,
+                        text: snapshotText,
+                        timeZone: snapshotClock.timeZone,
+                        compact: true,
+                        identifier: "assistant-energy-compact-curve"
+                    )
+                } else if let alertness {
+                    EnergyMetricHero(item: alertness, showsOutOfHundred: true)
+                }
+                if let outlook = card.energy?.outlook {
+                    EnergyOutlookView(outlook: outlook, text: snapshotText, compact: true)
+                }
+            } else {
+                ForEach(card.briefingDisplayMetrics) { item in
+                    EnergyMetricHero(
+                        item: item,
+                        sourceOverride: AssistantCard.briefingSourceText(for: item),
+                        showsOutOfHundred: item.id == "alertness" && !item.missing
+                    )
+                }
+                if let outlook = card.energy?.outlook {
+                    EnergyOutlookView(outlook: outlook, text: snapshotText, compact: true)
+                }
             }
-            if let outlook = card.energy?.outlook { EnergyOutlookView(outlook: outlook, text: snapshotText, clock: snapshotClock) }
             // Missing inputs stay visible, with a way to add them.
             EnergyRecordActions(metrics: card.metrics) { kind in assistant.send(kind == "sleep" ? "Log sleep" : "Log caffeine", app: app) }
-            // Everything else only when asked for.
-            if card.kind == .energy {
-                CardDisclosure(title: "What’s recorded") {
-                    ForEach(card.metrics.filter { $0.id != "alertness" }) { EnergyMetricHero(item: $0) }
-                }
-                if let energy = card.energy {
-                    // The current card explains its one number; the
-                    // projection card keeps the plain model inputs.
-                    CardDisclosure(title: AlertnessExplanation.title) { EnergyEvidenceSections(snapshot: energy, text: snapshotText, explainsScore: true) }
-                }
-            }
-            CardDisclosure(title: "What this means") {
-                Text(EnergyExplainer.meaning).font(.footnote).fixedSize(horizontal: false, vertical: true)
-            }
         }
     }
     @ViewBuilder private var projection: some View {
@@ -608,7 +672,7 @@ struct AssistantCardView: View {
             }
             .transition(Motion.stateTransition(reduceMotion: reduceMotion))
         } else {
-            closedDraft(card.state == .saved ? "Saved. See the receipt below." : "This check-in is closed. Refresh to record a rating.")
+            closedDraft(card.state == .saved ? nil : "This check-in is closed. Refresh to record a rating.")
             recentCheckIns
         }
     }
@@ -644,10 +708,9 @@ struct AssistantCardView: View {
         .accessibilityIdentifier("assistant-checkin-rating")
     }
     @ViewBuilder private var recentCheckIns: some View {
-        if let recent = card.checkIn?.recent {
+        if let recent = card.checkIn?.recent, !recent.isEmpty {
             VStack(alignment: .leading, spacing: Metrics.xs) {
                 SectionLabel(text: "Your Check-Ins · Last 7 Days")
-                if recent.isEmpty { Text("No check-ins in the last 7 days.").font(.footnote).foregroundStyle(Palette.textSecondary) }
                 ForEach(recent.prefix(5)) { CheckInRow(checkIn: $0, text: snapshotText) }
             }
         }
@@ -726,8 +789,8 @@ struct AssistantCardView: View {
                     if triedSaving || !draft.mg.isEmpty, let problem = CaffeineLog.validate(draft, now: AppModel.currentMillis()).message {
                         fieldProblem(problem).accessibilityIdentifier("assistant-amount-error")
                     }
-                    LabeledField(label: "Drink or source", isFocused: field == .source) {
-                        TextField(typeSize.isAccessibilitySize ? "" : "Drink or source", text: Binding(get: { assistant.pendingDraft?.source ?? "" }, set: { value in assistant.updateDrink { $0.source = value } }))
+                    LabeledField(label: "Drink", isFocused: field == .source) {
+                        TextField(typeSize.isAccessibilitySize ? "" : "Coffee, tea…", text: Binding(get: { assistant.pendingDraft?.source ?? "" }, set: { value in assistant.updateDrink { $0.source = value } }))
                             .font(Typography.evidence).focused($field, equals: .source)
                             .accessibilityLabel("Drink or source")
                             .accessibilityIdentifier("assistant-dose-source")
@@ -740,7 +803,7 @@ struct AssistantCardView: View {
                         Text("Or type a drink like “coffee” and press Send to log a standard serving.")
                             .font(.footnote).foregroundStyle(Palette.textSecondary)
                     }
-                    DateTimeField(label: assistant.followsDrinkClock ? "Time · now when saved" : "Recorded time", date: Binding(get: {
+                    DateTimeField(label: assistant.followsDrinkClock ? "Time · now when saved" : "Time", date: Binding(get: {
                         Date(timeIntervalSince1970: (assistant.followsDrinkClock ? app.now : draft.timestamp) / 1000)
                     }, set: { date in
                         assistant.followsDrinkClock = false
@@ -753,11 +816,13 @@ struct AssistantCardView: View {
                             assistant.updateDrink { $0.timestamp = app.now }
                         }.buttonStyle(.auroraPress)
                     }
-                    Text(assistant.draftSourceLine)
-                        .font(Typography.source)
-                        .foregroundStyle(Palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("assistant-dose-source-line")
+                    if let provenance = assistant.visibleDraftProvenance {
+                        Text(provenance)
+                            .font(Typography.source)
+                            .foregroundStyle(Palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("assistant-dose-source-line")
+                    }
                     draftActions(save: "Save Caffeine", saveID: "assistant-dose-save", disabled: false) { reviewDrink() }
                 }
             }
@@ -807,12 +872,109 @@ struct AssistantCardView: View {
         }
         .padding(.top, Metrics.xxs)
     }
-    private func closedDraft(_ note: String) -> some View {
+    @ViewBuilder private func closedDraft(_ note: String?) -> some View {
         VStack(alignment: .leading, spacing: Metrics.xs) {
-            metricRows
-            Text(note).font(.footnote).foregroundStyle(Palette.textSecondary)
+            if card.state == .saved {
+                Text(closedSavedSummary)
+                    .font(Typography.explanation)
+                    .foregroundStyle(Palette.textSecondary)
+                    .accessibilityIdentifier("assistant-draft-closed-summary")
+            } else {
+                metricRows
+            }
+            if let note, !note.isEmpty {
+                Text(note).font(.footnote).foregroundStyle(Palette.textSecondary)
+            }
         }
         .transition(Motion.stateTransition(reduceMotion: reduceMotion))
+    }
+
+    private var closedSavedSummary: String {
+        switch card.kind {
+        case .caffeineDraft:
+            let amount = card.metrics.first { $0.id == "amount" }?.value
+            let source = card.metrics.first { $0.id == "source" }?.value
+            let parts = [amount, source].compactMap { value -> String? in
+                guard let value, !value.isEmpty, value != "Not specified" else { return nil }
+                return value
+            }
+            return parts.isEmpty ? "Submitted." : parts.joined(separator: " · ")
+        case .sleepDraft:
+            let start = card.metrics.first { $0.id == "start" }?.value
+            let end = card.metrics.first { $0.id == "end" }?.value
+            if let start, let end, start != "Not set", end != "Not set" {
+                return "\(start) – \(end)"
+            }
+            return "Submitted."
+        case .energyCheckIn:
+            if let rating = card.metrics.first(where: { $0.id == "rating" })?.value, rating != "Not chosen" {
+                return rating
+            }
+            return "Submitted."
+        default:
+            return "Submitted."
+        }
+    }
+
+    private func receiptRecordSubtitle(_ row: AssistantCard.Record) -> String {
+        let zone = snapshotClock.timeZone.abbreviation(for: Date(timeIntervalSince1970: row.date / 1000)) ?? card.timeZone
+        let when = snapshotText.fullDateTime(row.date) + " " + zone
+        if row.isSample { return "Sample Data · \(when)" }
+        if !row.editable && !row.source.isEmpty {
+            return "\(row.source) · read-only · \(when)"
+        }
+        if !row.source.isEmpty && row.source != "Manual" {
+            return "\(row.source) · \(when)"
+        }
+        return when
+    }
+
+    private static let legacyHealthSuccessBoilerplate = "Apple Health confirmed Aurora’s copy of this entry."
+
+    @ViewBuilder
+    private func receiptHealthRow(_ item: AssistantCard.Metric) -> some View {
+        let cleanDetail = item.detail == Self.legacyHealthSuccessBoilerplate ? "" : item.detail
+        let isPending = item.value.localizedCaseInsensitiveContains("pending")
+        let isCaution = !item.missing && !cleanDetail.isEmpty
+        VStack(alignment: .leading, spacing: Metrics.xxs) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Metrics.sm) {
+                    Text(item.label).font(Typography.label).foregroundStyle(Palette.textSecondary)
+                    Spacer(minLength: 0)
+                    healthStatusBadge(item.value, isError: item.missing, isCaution: isCaution, isPending: isPending)
+                }
+                VStack(alignment: .leading, spacing: Metrics.xxs) {
+                    Text(item.label).font(Typography.label).foregroundStyle(Palette.textSecondary)
+                    healthStatusBadge(item.value, isError: item.missing, isCaution: isCaution, isPending: isPending)
+                }
+            }
+            if !cleanDetail.isEmpty {
+                Text(cleanDetail)
+                    .font(.footnote)
+                    .foregroundStyle(item.missing ? StatusTone.error.foreground : Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, Metrics.xxs)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("assistant-receipt-health")
+    }
+
+    @ViewBuilder
+    private func healthStatusBadge(_ value: String, isError: Bool, isCaution: Bool, isPending: Bool) -> some View {
+        if isError {
+            StatusBadge(text: value, tone: .error)
+        } else if isCaution {
+            StatusBadge(text: value, tone: isPending ? .neutral : .warning)
+        } else {
+            Label {
+                Text(value)
+            } icon: {
+                Image(systemName: "checkmark.circle").accessibilityHidden(true)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Palette.textSecondary)
+        }
     }
     @ViewBuilder private var sleepEditor: some View {
         if draftActive, let entry = assistant.pendingSleep {
@@ -831,14 +993,13 @@ struct AssistantCardView: View {
                         .accessibilityElement(children: .combine)
                     if let problem = entry.validate(now: AppModel.currentMillis()).message { fieldProblem(problem) }
                 }
-                Text("Manual · local time").font(Typography.source).foregroundStyle(Palette.textSecondary)
                 noteField(Binding(get: { assistant.pendingSleep?.note ?? "" }, set: { assistant.pendingSleep?.note = $0 }), id: "assistant-sleep-note")
                 draftActions(save: "Save sleep", saveID: "assistant-sleep-save", disabled: entry.validate(now: AppModel.currentMillis()) != .valid) {
                     if entry.needsTimeCheck { checkingSleep = true } else { assistant.saveSleep(app: app) }
                 }
             }
             .transition(Motion.stateTransition(reduceMotion: reduceMotion))
-        } else { closedDraft(card.state == .saved ? "Saved. See the receipt below." : "This draft is closed. Refresh to record sleep.") }
+        } else { closedDraft(card.state == .saved ? nil : "This draft is closed. Refresh to record sleep.") }
     }
     /// A sleep time once the person has added it; until then, a button that
     /// adds it at the current minute, a neutral starting point to change,
@@ -860,8 +1021,18 @@ struct AssistantCardView: View {
         if let series = card.series.first(where: { $0.metric == metric && $0.days == days }) {
             DailyBarChart(title: metric == "Caffeine" && days == 7 ? "Recorded caffeine · this week" : "Recorded \(metric.lowercased()) · \(days) days", days: series.points.map {
                 .init(date: $0.date, value: $0.value, title: snapshotText.weekdayDate($0.date), readout: $0.detail, isSample: $0.sample)
-            }, unit: series.unit, accent: metric == "Caffeine" ? Palette.caffeineAccent : Palette.tint, accessibilitySummary: series.summary, emptyMessage: "No \(metric.lowercased()) recorded in this range.", framed: false).environment(\.timeZone, snapshotClock.timeZone)
-            Text(series.comparison).font(.footnote).foregroundStyle(Palette.textSecondary)
+            }, unit: series.unit, accent: metric == "Caffeine" ? Palette.caffeineAccent : Palette.tint, defaultIndex: series.points.lastIndex { $0.value != nil }, accessibilitySummary: series.summary, emptyMessage: "No \(metric.lowercased()) recorded in this range.", framed: false)
+                .id("\(metric)-\(days)")
+                .environment(\.timeZone, snapshotClock.timeZone)
+            if let comparison = series.visibleComparison {
+                VStack(alignment: .leading, spacing: Metrics.xxs) {
+                    Text(comparison).font(.footnote).foregroundStyle(Palette.textSecondary)
+                    if let detail = series.visibleComparisonDetail {
+                        Text(detail).font(.caption).foregroundStyle(Palette.textSecondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
     private func edit(_ row: AssistantCard.Record) {
@@ -870,27 +1041,12 @@ struct AssistantCardView: View {
         if row.kind == "caffeine", let dose = app.state.doses.first(where: { $0.id == row.id }), CaffeineLog.isEditable(dose) { editingDose = .edit(dose) }
         if row.kind == "sleep", let sleep = app.state.sleeps.first(where: { $0.id == row.id }), RecordID.isManualSleep(sleep.id) { editingSleep = .edit(sleep) }
     }
-    /// Each file is built only when shared, not on every redraw. The daily
-    /// totals end at the moment of sharing, so they don't read the app's
-    /// per-minute `now` either.
     private var exports: some View {
-        VStack(alignment: .leading, spacing: Metrics.sm) {
-            ShareLink(item: CSVFile(name: "aurora-caffeine-entries.csv") { [doses = app.state.doses, clock = app.clock] in
-                Export.doseEntriesCSV(doses, clock: clock)
-            }, preview: SharePreview("Caffeine entries")) { Label("Caffeine entries CSV", systemImage: "cup.and.saucer") }
-            ShareLink(item: CSVFile(name: "aurora-sleep.csv") { [sleeps = app.state.sleeps, clock = app.clock] in
-                Export.sleepSessionsCSV(sleeps, clock: clock)
-            }, preview: SharePreview("Sleep records")) { Label("Sleep records CSV", systemImage: "moon") }
-            ShareLink(item: CSVFile(name: "aurora-reaction-tests.csv") { [sessions = app.state.vigilanceSessions] in
-                Export.vigilanceSessionsCSV(sessions)
-            }, preview: SharePreview("Reaction tests")) { Label("Reaction tests CSV", systemImage: "hand.tap") }
-            ShareLink(item: CSVFile(name: "aurora-energy-check-ins.csv") { [checkIns = app.state.energyCheckIns, clock = app.clock] in
-                Export.energyCheckInsCSV(checkIns, clock: clock)
-            }, preview: SharePreview("Energy check-ins")) { Label("Energy check-ins CSV", systemImage: "hand.raised") }
-            ShareLink(item: CSVFile(name: "aurora-daily-caffeine.csv") { [doses = app.state.doses, clock = app.clock] in
-                Export.dailyTotalsCSV(Export.dailyTotalRows(doses, now: (Date.now.timeIntervalSince1970 * 1000).rounded(), clock: clock))
-            }, preview: SharePreview("Daily caffeine totals")) { Label("Daily caffeine totals CSV", systemImage: "chart.bar") }
-        }.buttonStyle(.auroraSecondary)
+        Button { showsExportPicker = true } label: {
+            Label("Export CSV", systemImage: "square.and.arrow.up")
+        }
+        .buttonStyle(.auroraPrimary)
+        .accessibilityIdentifier("assistant-export-open")
     }
     @ViewBuilder private var calendar: some View {
         if card.state == .loading {
@@ -1151,5 +1307,112 @@ private struct BriefingEventRow: View {
             Text(event.title).font(.subheadline).foregroundStyle(Palette.textPrimary)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Lets the person pick one of the five CSV export types, then explicitly
+/// invoke the native share sheet without auto-exporting.
+private struct ExportPickerSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var selected: ExportKind = .caffeineEntries
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Metrics.xs) {
+                    ForEach(ExportKind.allCases) { kind in
+                        let isSelected = selected == kind
+                        Button {
+                            selected = kind
+                        } label: {
+                            HStack(spacing: Metrics.sm) {
+                                if !typeSize.isAccessibilitySize {
+                                    Image(systemName: kind.symbol)
+                                        .frame(width: 24)
+                                        .foregroundStyle(isSelected ? Palette.tint : Palette.textSecondary)
+                                        .accessibilityHidden(true)
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(kind.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Palette.textPrimary)
+                                    Text(kind.subtitle(for: app.state))
+                                        .font(.caption)
+                                        .foregroundStyle(Palette.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: Metrics.xs)
+                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(isSelected ? Palette.tint : Palette.textTertiary)
+                                    .accessibilityHidden(true)
+                            }
+                            .padding(.horizontal, Metrics.sm)
+                            .padding(.vertical, Metrics.xs)
+                            .frame(maxWidth: .infinity, minHeight: Metrics.minimumTouchTarget, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: Metrics.controlRadius, style: .continuous)
+                                    .fill(isSelected ? Palette.selectionFill : Palette.card)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: Metrics.controlRadius, style: .continuous)
+                                    .strokeBorder(isSelected ? Palette.tint : Palette.cardBorder)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.auroraPress)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        .accessibilityIdentifier("export-option-\(kind.rawValue)")
+                    }
+                }
+                .frame(maxWidth: Metrics.contentMaxWidth)
+                .frame(maxWidth: .infinity)
+                .padding(Metrics.lg)
+            }
+            .background(Palette.screen)
+            .toolbarBackground(Palette.screen, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: Metrics.xs) {
+                    if typeSize.isAccessibilitySize {
+                        Text(selected.title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Palette.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel("Selected: \(selected.title)")
+                            .accessibilityIdentifier("assistant-export-selected")
+                    }
+                    ShareLink(
+                        item: CSVFile(name: selected.filename) { [state = app.state, clock = app.clock, selected] in
+                            selected.csv(state: state, now: (Date.now.timeIntervalSince1970 * 1000).rounded(), clock: clock)
+                        },
+                        preview: SharePreview(selected.title)
+                    ) {
+                        Label(typeSize.isAccessibilitySize ? "Share CSV" : "Share \(selected.title) CSV", systemImage: "square.and.arrow.up")
+                    }
+                    .id(selected)
+                    .buttonStyle(.auroraPrimary)
+                    .accessibilityLabel("Share \(selected.title) CSV")
+                    .accessibilityIdentifier("assistant-export-share")
+                }
+                .frame(maxWidth: Metrics.contentMaxWidth)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Metrics.lg)
+                .padding(.vertical, Metrics.sm)
+                .background(Palette.screen)
+            }
+            .navigationTitle("Export CSV")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                }
+            }
+        }
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.66), .large])
+        .presentationDragIndicator(.visible)
     }
 }

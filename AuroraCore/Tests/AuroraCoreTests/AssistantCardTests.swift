@@ -53,8 +53,74 @@ import Testing
         let caffeine = card.series.first { $0.metric == "Caffeine" && $0.days == 7 }!
         #expect(caffeine.points.filter { $0.value == nil }.count == 6)
         #expect(caffeine.points.contains { $0.sample })
-        #expect(caffeine.comparison.contains("recorded"))
+        #expect(caffeine.comparison.isEmpty && caffeine.visibleComparison == nil)
         #expect(card.series.first { $0.metric == "Reaction" }?.points.allSatisfy { $0.value == nil } == true)
+    }
+    @Test func trendsPreserveComparisonWhenEligible() {
+        var state = AppState()
+        for dayOffset in 0..<14 {
+            let timestamp = clock.addingDays(-dayOffset, to: now - hourMs)
+            state.doses.append(.init(id: "m\(dayOffset)", timestamp: timestamp, mg: dayOffset < 7 ? 180 : 100))
+        }
+        let card = AssistantCards.make(.trends, state: state, now: now, clock: clock, text: text)
+        let caffeine = card.series.first { $0.metric == "Caffeine" && $0.days == 7 }!
+        #expect(caffeine.visibleComparison?.contains("higher than the previous 7 days") == true)
+        #expect(caffeine.visibleComparisonDetail?.contains("180 mg vs 100 mg") == true)
+    }
+    @Test func briefingOmitsMissingCaffeineAndPreservesValidZeroRecord() {
+        var missingState = AppState()
+        missingState.sleeps = [.init(id: "manual:sleep:1", start: now - 9 * hourMs, end: now - 2 * hourMs)]
+        let missingCard = AssistantCards.make(.briefing, state: missingState, now: now, clock: clock, text: text)
+        #expect(!missingCard.briefingDisplayMetrics.contains { $0.id == "caffeine" })
+        #expect(missingCard.metrics.first { $0.id == "caffeine" }?.missing == true)
+        #expect(missingCard.metrics.first { $0.id == "caffeine" }?.source.isEmpty == true)
+
+        var zeroState = missingState
+        zeroState.doses = [.init(id: "m-zero", timestamp: now - hourMs, mg: 0, source: "Decaf")]
+        let zeroCard = AssistantCards.make(.briefing, state: zeroState, now: now, clock: clock, text: text)
+        let displayedCaffeine = zeroCard.briefingDisplayMetrics.first { $0.id == "caffeine" }
+        #expect(displayedCaffeine?.value == "0 mg")
+        #expect(displayedCaffeine?.missing == false)
+        #expect(AssistantCard.briefingSourceText(for: displayedCaffeine!) == nil)
+
+        var sampleState = missingState
+        sampleState.doses = [.init(id: "demo:caffeine:1", timestamp: now - hourMs, mg: 95)]
+        let sampleCard = AssistantCards.make(.briefing, state: sampleState, now: now, clock: clock, text: text)
+        let sampleMetric = sampleCard.briefingDisplayMetrics.first { $0.id == "caffeine" }!
+        #expect(AssistantCard.briefingSourceText(for: sampleMetric) == "Sample Data")
+    }
+    @Test func energyCardCarriesRealProjectionAndLeavesUnscoredEmpty() {
+        let missing = AssistantCards.make(.energy, state: AppState(), now: now, clock: clock, text: text)
+        #expect(missing.energy?.projection?.points.allSatisfy { $0.modeledScore == nil } == true)
+
+        var scoredState = AppState()
+        scoredState.sleeps = [.init(id: "manual:sleep:1", start: now - 9 * hourMs, end: now - 2 * hourMs)]
+        let scored = AssistantCards.make(.energy, state: scoredState, now: now, clock: clock, text: text)
+        #expect(scored.energy?.projection?.points.contains { $0.modeledScore != nil } == true)
+    }
+    @Test func captureChromeHidesInertFormAndExportChrome() {
+        let draft = AssistantCards.make(.caffeineDraft, state: AppState(), now: now, clock: clock, text: text)
+        #expect(draft.captureChrome(draftActive: true) == .init(showsCaptured: false, showsRefresh: false))
+        #expect(draft.captureChrome(draftActive: false) == .init(showsCaptured: false, showsRefresh: true))
+        var savedDraft = draft; savedDraft.state = .saved
+        #expect(savedDraft.captureChrome(draftActive: false) == .init(showsCaptured: false, showsRefresh: false))
+        let exports = AssistantCards.make(.exports, state: AppState(), now: now, clock: clock, text: text)
+        #expect(exports.captureChrome(draftActive: false) == .init(showsCaptured: false, showsRefresh: false))
+        let energy = AssistantCards.make(.energy, state: AppState(), now: now, clock: clock, text: text)
+        #expect(energy.captureChrome(draftActive: false) == .init(showsCaptured: true, showsRefresh: true))
+    }
+    @Test func exportKindsCoverAllFiveCSVTypes() {
+        var state = AppState()
+        state.doses = [.init(id: "m1", timestamp: now - hourMs, mg: 80, source: "Tea")]
+        state.sleeps = [.init(id: "manual:sleep:1", start: now - 8 * hourMs, end: now)]
+        state.energyCheckIns = [.init(id: "checkin:1", recordedAt: now - 30 * minuteMs, rating: 4)]
+        #expect(ExportKind.allCases.count == 5)
+        #expect(Set(ExportKind.allCases.map(\.filename)).count == 5)
+        for kind in ExportKind.allCases {
+            let csv = kind.csv(state: state, now: now, clock: clock)
+            #expect(!csv.isEmpty)
+            #expect(CopyRules.violations(in: kind.title + " " + kind.subtitle(for: state)).isEmpty)
+        }
     }
     @Test func historyProtectsSamplesAndHealthAndTracksCorrections() {
         var state = AppState()

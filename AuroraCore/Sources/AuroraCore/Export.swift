@@ -153,3 +153,63 @@ public enum Export {
         return ([header] + lines).joined(separator: "\n")
     }
 }
+
+public enum ExportKind: String, CaseIterable, Identifiable, Sendable {
+    case caffeineEntries
+    case sleepRecords
+    case reactionTests
+    case energyCheckIns
+    case dailyCaffeineTotals
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .caffeineEntries: "Caffeine entries"
+        case .sleepRecords: "Sleep records"
+        case .reactionTests: "Reaction tests"
+        case .energyCheckIns: "Energy check-ins"
+        case .dailyCaffeineTotals: "Daily caffeine totals"
+        }
+    }
+
+    public var filename: String {
+        switch self {
+        case .caffeineEntries: "aurora-caffeine-entries.csv"
+        case .sleepRecords: "aurora-sleep.csv"
+        case .reactionTests: "aurora-reaction-tests.csv"
+        case .energyCheckIns: "aurora-energy-check-ins.csv"
+        case .dailyCaffeineTotals: "aurora-daily-caffeine.csv"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .caffeineEntries: "cup.and.saucer"
+        case .sleepRecords: "moon"
+        case .reactionTests: "hand.tap"
+        case .energyCheckIns: "hand.raised"
+        case .dailyCaffeineTotals: "chart.bar"
+        }
+    }
+
+    public func subtitle(for state: AppState) -> String {
+        switch self {
+        case .caffeineEntries: "\(state.doses.count) \(state.doses.count == 1 ? "entry" : "entries"), with source"
+        case .sleepRecords: "\(state.sleeps.count) \(state.sleeps.count == 1 ? "record" : "records"), with source"
+        case .reactionTests: "\(state.vigilanceSessions.count) \(state.vigilanceSessions.count == 1 ? "test" : "tests"), with source"
+        case .energyCheckIns: "\(state.energyCheckIns.count) \(state.energyCheckIns.count == 1 ? "check-in" : "check-ins")"
+        case .dailyCaffeineTotals: "By day; empty days read “no record”"
+        }
+    }
+
+    public func csv(state: AppState, now: Millis, clock: LocalClock) -> String {
+        switch self {
+        case .caffeineEntries: Export.doseEntriesCSV(state.doses, clock: clock)
+        case .sleepRecords: Export.sleepSessionsCSV(state.sleeps, clock: clock)
+        case .reactionTests: Export.vigilanceSessionsCSV(state.vigilanceSessions)
+        case .energyCheckIns: Export.energyCheckInsCSV(state.energyCheckIns, clock: clock)
+        case .dailyCaffeineTotals: Export.dailyTotalsCSV(Export.dailyTotalRows(state.doses, now: now, clock: clock))
+        }
+    }
+}

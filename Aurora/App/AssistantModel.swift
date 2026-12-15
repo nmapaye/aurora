@@ -543,6 +543,15 @@ final class AssistantModel {
         return TypedDrinkEntry.sourceLine(for: draft, entry: typedEntry)
     }
 
+    /// Visible provenance for the caffeine entry card: suppresses the redundant
+    /// "Manual · local time" line and strips trailing " · local time" from sourced lines.
+    var visibleDraftProvenance: String? {
+        let line = draftSourceLine
+        guard line != TypedDrinkEntry.manualSourceLine else { return nil }
+        let suffix = " · local time"
+        return line.hasSuffix(suffix) ? String(line.dropLast(suffix.count)) : line
+    }
+
     private func understandDrink(_ input: String, request id: UUID, app: AppModel) async {
         expireDraft()
         app.tick()
@@ -810,7 +819,7 @@ final class AssistantModel {
     /// The same row for a given status; the Design Gallery shows each one.
     static func healthMetric(_ status: HealthExportStatus) -> AssistantCard.Metric? {
         guard let value = status.value else { return nil }
-        return .init(id: "health", label: "Apple Health", value: value, source: "Aurora’s own entry", detail: status.detail, missing: status.needsAttention)
+        return .init(id: "health", label: "Apple Health", value: value, source: "", detail: status.detail, missing: status.needsAttention)
     }
 
     /// Waits for the entry's queued Health action, then updates the

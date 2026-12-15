@@ -14,6 +14,7 @@ struct CalendarReviewCard: View {
     @State private var result: String?
     @State private var applying = false
     @State private var reversal: CalendarChange?
+    @State private var selectedEvent: Commitment?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var reference: Date { editable ? .now : (capturedAt ?? .now) }
@@ -53,21 +54,14 @@ struct CalendarReviewCard: View {
             let clashes = CalendarAgenda.clashing(shown)
             let labelSource = CalendarAgenda.showsSource(shown)
             ForEach(Self.days(shown, today: today), id: \.day) { group in
-                VStack(alignment: .leading, spacing: Metrics.xs) {
+                VStack(alignment: .leading, spacing: Metrics.sm) {
                     Text(dayTitle(group.day)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.textSecondary)
                         .accessibilityAddTraits(.isHeader)
-                    ForEach(group.events, id: \.identity) { event in
-                        VStack(alignment: .leading, spacing: Metrics.xxs) {
-                            if event.provider == .google { GoogleEventRow(event: event, time: time(event), showsSource: labelSource) }
-                            else { AppleEventRow(event: event, time: time(event), showsSource: labelSource) }
-                            // Only a clash needs moving.
-                            if editable && clashes.contains(event.identity) && event.canMove && event.start > .now && proposal?.original.identity != event.identity {
-                                Button("Find a Later Slot") { propose(event, among: events) }
-                                    .font(.footnote.weight(.semibold))
-                                    .buttonStyle(.auroraPress)
-                                    .foregroundStyle(Palette.tint)
-                                    .frame(minHeight: Metrics.minimumTouchTarget)
-                                    .disabled(applying || service.message != nil)
+                    ForEach(CalendarAgenda.sections(group.events, day: group.day, calendar: .current)) { section in
+                        VStack(alignment: .leading, spacing: Metrics.xs) {
+                            SectionLabel(text: section.section.rawValue)
+                            ForEach(section.events, id: \.identity) { event in
+                                eventRow(event, clashes: clashes, labelSource: labelSource, allEvents: events)
                             }
                         }
                     }
@@ -82,6 +76,66 @@ struct CalendarReviewCard: View {
             }
         }
         .animation(Motion.stateChange(reduceMotion: reduceMotion), value: proposal?.id)
+        .sheet(item: $selectedEvent) { event in
+            CalendarEventDetailSheet(
+                event: event,
+                time: time(event),
+                isClashing: clashes(in: shown).contains(event.identity),
+                canProposeMove: canProposeMove(event, clashes: clashes(in: shown)),
+                disabled: applying || service.message != nil,
+                onFindLaterSlot: {
+                    selectedEvent = nil
+                    propose(event, among: events)
+                }
+            )
+        }
+    }
+
+    private func clashes(in shown: [Commitment]) -> Set<String> {
+        CalendarAgenda.clashing(shown)
+    }
+
+    private func canProposeMove(_ event: Commitment, clashes: Set<String>) -> Bool {
+        editable && clashes.contains(event.identity) && event.canMove && event.start > .now && proposal?.original.identity != event.identity
+    }
+
+    @ViewBuilder
+    private func eventRow(_ event: Commitment, clashes: Set<String>, labelSource: Bool, allEvents: [Commitment]) -> some View {
+        let canMove = canProposeMove(event, clashes: clashes)
+        let trailingAction: AnyView? = canMove ? AnyView(
+            Menu {
+                Button {
+                    propose(event, among: allEvents)
+                } label: {
+                    Label("Find a Later Slot", systemImage: "clock.arrow.circlepath")
+                }
+                Button {
+                    selectedEvent = event
+                } label: {
+                    Label("Event Details", systemImage: "info.circle")
+                }
+            } label: {
+                Label("Move", systemImage: "ellipsis.circle")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, Metrics.xs)
+                    .frame(minHeight: Metrics.minimumTouchTarget)
+                    .contentShape(Rectangle())
+            }
+            .foregroundStyle(event.provider == .google ? Color.readableText(onHex: event.colorHex ?? GoogleEventRow.defaultHex) : Palette.tint)
+            .disabled(applying || service.message != nil)
+            .accessibilityLabel("Move or details for \(event.title)")
+            .accessibilityIdentifier("calendar-event-actions-\(event.id)")
+        ) : nil
+
+        if event.provider == .google {
+            GoogleEventRow(event: event, time: time(event), showsSource: labelSource, actionView: trailingAction) {
+                selectedEvent = event
+            }
+        } else {
+            AppleEventRow(event: event, time: time(event), showsSource: labelSource, actionView: trailingAction) {
+                selectedEvent = event
+            }
+        }
     }
 
     /// Events grouped under their day, in order; an event already running
@@ -201,24 +255,44 @@ private struct GoogleEventRow: View {
     let event: Commitment
     let time: String
     var showsSource = true
+    var actionView: AnyView? = nil
+    var onSelect: () -> Void
     static let defaultHex = "#039BE5"
 
     var body: some View {
         let hex = event.colorHex ?? Self.defaultHex
         let ink = Color.readableText(onHex: hex)
-        VStack(alignment: .leading, spacing: 2) {
-            Text(event.title).font(.subheadline.weight(.semibold))
-            Text(time).font(.caption.monospacedDigit())
-            if let location = event.location { Text(location).font(.caption).lineLimit(1) }
+        HStack(alignment: .center, spacing: Metrics.xs) {
+            Button(action: onSelect) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(event.title).font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(time).font(.caption.monospacedDigit())
+                    if let location = event.location { Text(location).font(.caption).lineLimit(1) }
+                }
+                .foregroundStyle(ink)
+                .frame(maxWidth: .infinity, minHeight: Metrics.minimumTouchTarget, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.auroraPress)
+            .accessibilityLabel("\(event.title), \(time)\(event.location.map { ", \($0)" } ?? ""), Google Calendar")
+            .accessibilityHint("Shows event details")
+
+            VStack(alignment: .trailing, spacing: Metrics.xxs) {
+                if showsSource { SourceTag(text: "Google", color: ink) }
+                if let actionView {
+                    actionView
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(ink.opacity(0.75))
+                        .accessibilityHidden(true)
+                }
+            }
         }
-        .foregroundStyle(ink)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Metrics.sm)
         .padding(.vertical, Metrics.xs)
         .background(Color(calendarHex: hex) ?? .blue, in: RoundedRectangle(cornerRadius: Metrics.controlRadius, style: .continuous))
-        .overlay(alignment: .topTrailing) { if showsSource { SourceTag(text: "Google", color: ink).padding(6) } }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(event.title), \(time)\(event.location.map { ", \($0)" } ?? ""), Google Calendar")
     }
 }
 
@@ -227,27 +301,119 @@ private struct AppleEventRow: View {
     let event: Commitment
     let time: String
     var showsSource = true
+    var actionView: AnyView? = nil
+    var onSelect: () -> Void
     static let defaultHex = "#007AFF"
 
     var body: some View {
         let color = Color(calendarHex: event.colorHex ?? Self.defaultHex) ?? .blue
-        HStack(alignment: .top, spacing: Metrics.sm) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(event.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.textPrimary)
-                Text(time).font(.caption.monospacedDigit()).foregroundStyle(Palette.textSecondary)
-                if let location = event.location {
-                    Label(location, systemImage: "mappin").font(.caption).foregroundStyle(Palette.textSecondary).lineLimit(1)
+        HStack(alignment: .center, spacing: Metrics.sm) {
+            Button(action: onSelect) {
+                HStack(alignment: .top, spacing: Metrics.sm) {
+                    RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(event.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(time).font(.caption.monospacedDigit()).foregroundStyle(Palette.textSecondary)
+                        if let location = event.location {
+                            Label(location, systemImage: "mappin").font(.caption).foregroundStyle(Palette.textSecondary).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, minHeight: Metrics.minimumTouchTarget, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.auroraPress)
+            .accessibilityLabel("\(event.title), \(time)\(event.location.map { ", \($0)" } ?? ""), Apple Calendar")
+            .accessibilityHint("Shows event details")
+
+            VStack(alignment: .trailing, spacing: Metrics.xxs) {
+                if showsSource { SourceTag(text: "Apple", color: Palette.textSecondary) }
+                if let actionView {
+                    actionView
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Palette.textTertiary)
+                        .accessibilityHidden(true)
                 }
             }
-            Spacer(minLength: 0)
-            if showsSource { SourceTag(text: "Apple", color: Palette.textSecondary) }
         }
         .padding(.vertical, Metrics.xs)
         .padding(.trailing, Metrics.xs)
         .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: Metrics.controlRadius, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(event.title), \(time)\(event.location.map { ", \($0)" } ?? ""), Apple Calendar")
+    }
+}
+
+private struct CalendarEventDetailSheet: View {
+    let event: Commitment
+    let time: String
+    let isClashing: Bool
+    let canProposeMove: Bool
+    let disabled: Bool
+    let onFindLaterSlot: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Metrics.lg) {
+                    Card {
+                        Text(event.title)
+                            .font(.headline)
+                            .foregroundStyle(Palette.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Label(time, systemImage: "clock")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(Palette.textSecondary)
+                        if let location = event.location, !location.isEmpty {
+                            Label(location, systemImage: "mappin.and.ellipse")
+                                .font(.subheadline)
+                                .foregroundStyle(Palette.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Label(event.provider == .google ? "Google Calendar" : "Apple Calendar", systemImage: "calendar")
+                            .font(.footnote)
+                            .foregroundStyle(Palette.textSecondary)
+                        if isClashing {
+                            Label("Overlaps another event", systemImage: StatusTone.warning.symbol)
+                                .font(.footnote)
+                                .foregroundStyle(StatusTone.warning.foreground)
+                        }
+                        if event.recurring {
+                            Text("Recurring event. Moving affects this occurrence only.")
+                                .font(.footnote)
+                                .foregroundStyle(Palette.textSecondary)
+                        }
+                        if !event.canMove {
+                            Text("Read-only or immovable in this calendar.")
+                                .font(.footnote)
+                                .foregroundStyle(Palette.textSecondary)
+                        }
+                    }
+                    if canProposeMove {
+                        Button("Find a Later Slot", action: onFindLaterSlot)
+                            .buttonStyle(.auroraPrimary)
+                            .disabled(disabled)
+                            .accessibilityIdentifier("calendar-detail-find-slot")
+                    }
+                }
+                .frame(maxWidth: Metrics.contentMaxWidth)
+                .frame(maxWidth: .infinity)
+                .padding(Metrics.lg)
+            }
+            .background(Palette.screen)
+            .navigationTitle("Event Details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                }
+            }
+        }
+        .pageSizedSheet()
     }
 }
 

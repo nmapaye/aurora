@@ -89,4 +89,37 @@ struct CalendarAgendaTests {
         #expect(!CalendarAgenda.endsNextDay(event("Late", at(23), at(0, day: 13)), calendar: calendar))
         #expect(!CalendarAgenda.endsNextDay(event("Holiday", at(0), at(0, day: 13), allDay: true), calendar: calendar))
     }
+
+    @Test func sectionsSplitByDaypartOmitEmptyAndSortByLocalStart() {
+        let day = at(0)
+        let events = [
+            event("Evening talk", at(19), at(20)),
+            event("Morning coffee", at(9, 30), at(10)),
+            event("Early overnight", at(23, day: 11), at(7)),
+            event("All-day conference", at(0), at(0, day: 13), allDay: true),
+            event("Noon check", at(12), at(12, 30)),
+        ]
+        let grouped = CalendarAgenda.sections(events, day: day, calendar: calendar)
+        #expect(grouped.map(\.section) == [.allDay, .morning, .afternoon, .evening])
+        #expect(grouped[0].events.map(\.title) == ["All-day conference"])
+        #expect(grouped[1].events.map(\.title) == ["Early overnight", "Morning coffee"])
+        #expect(grouped[2].events.map(\.title) == ["Noon check"])
+        #expect(grouped[3].events.map(\.title) == ["Evening talk"])
+
+        // Empty sections (e.g. no all-day or afternoon) are omitted.
+        let morningOnly = CalendarAgenda.sections([event("Standup", at(9), at(9, 30))], day: day, calendar: calendar)
+        #expect(morningOnly.map(\.section) == [.morning])
+    }
+
+    @Test func sectionsRespectDSTAndKeepSameTitleEvents() {
+        // Nov 1, 2026: America/Los_Angeles falls back at 2:00 AM (two 1:30 AMs).
+        let dstDay = calendar.date(from: DateComponents(year: 2026, month: 11, day: 1, hour: 0))!
+        let pdt130 = Date(timeIntervalSince1970: 1_793_521_800) // 08:30 UTC = 1:30 AM PDT
+        let pst130 = Date(timeIntervalSince1970: 1_793_525_400) // 09:30 UTC = 1:30 AM PST
+        let first = Commitment(id: "1", calendarID: "home", provider: .apple, title: "Sync", start: pst130, end: pst130.addingTimeInterval(1800), timeZone: "America/Los_Angeles", revision: "1", canMove: true, recurring: false)
+        let second = Commitment(id: "2", calendarID: "work", provider: .apple, title: "Sync", start: pdt130, end: pdt130.addingTimeInterval(1800), timeZone: "America/Los_Angeles", revision: "1", canMove: true, recurring: false)
+        let grouped = CalendarAgenda.sections([first, second], day: dstDay, calendar: calendar)
+        #expect(grouped.map(\.section) == [.morning])
+        #expect(grouped[0].events.map(\.id) == ["2", "1"])
+    }
 }
