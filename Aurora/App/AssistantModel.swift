@@ -18,6 +18,8 @@ final class AssistantModel {
     /// The typed entry the open card was filled from (AI off), so the card
     /// can name where its amount came from until the person edits it.
     var typedEntry: TypedDrinkEntry.Entry?
+    /// The shortcut chip that last filled the open caffeine draft.
+    var shortcutProvenance: CaffeineShortcutProvenance?
     /// The open "Estimated Active Caffeine" follow-up card.
     var caffeineAtTimeID: UUID?
     var pendingMessageID: UUID?
@@ -249,6 +251,7 @@ final class AssistantModel {
         catch { failure = "Couldn't clear the saved conversation. It has been preserved. Please retry."; return false }
         followsDrinkClock = false
         conversation = cleared; pendingDraft = nil; pendingSleep = nil; pendingCheckIn = nil
+        typedEntry = nil; shortcutProvenance = nil
         localDrinkReview.cancel()
         closeCutoff()
         pendingMessageID = nil; activeCards = []; caffeineAtTimeID = nil
@@ -263,6 +266,7 @@ final class AssistantModel {
         task?.cancel(); task = nil; requestID = nil; processing = false; status = ""
         followsDrinkClock = false
         conversation = ConversationState(); pendingDrinkQuestion = nil; pendingDraft = nil; pendingSleep = nil; pendingCheckIn = nil
+        typedEntry = nil; shortcutProvenance = nil
         localDrinkReview.cancel()
         closeCutoff()
         pendingMessageID = nil; activeCards = []; historySheet = nil; caffeineAtTimeID = nil
@@ -516,6 +520,7 @@ final class AssistantModel {
         case .entry(let entry):
             pendingDraft = entry.draft
             typedEntry = entry
+            shortcutProvenance = nil
         case .unreadable(let message):
             append(message)
             pendingDraft = AssistantPlanner.caffeineDraft("Log caffeine", doses: app.state.doses, now: app.now, clock: app.clock)
@@ -532,6 +537,9 @@ final class AssistantModel {
     /// The entry card's source line (see `TypedDrinkEntry.sourceLine`).
     var draftSourceLine: String {
         guard let draft = pendingDraft else { return TypedDrinkEntry.manualSourceLine }
+        if let shortcutProvenance, draft.mg == shortcutProvenance.mg, draft.source == shortcutProvenance.source {
+            return shortcutProvenance.line + " · local time"
+        }
         return TypedDrinkEntry.sourceLine(for: draft, entry: typedEntry)
     }
 
@@ -702,7 +710,7 @@ final class AssistantModel {
         followsDrinkClock = false
         localDrinkReview.cancel()
         closeDraftCard(.expired)
-        pendingDraft = nil; pendingSleep = nil; pendingCheckIn = nil; pendingMessageID = nil; typedEntry = nil
+        pendingDraft = nil; pendingSleep = nil; pendingCheckIn = nil; pendingMessageID = nil; typedEntry = nil; shortcutProvenance = nil
         closeCutoff()
         closeCaffeineAtTime()
     }
@@ -760,7 +768,7 @@ final class AssistantModel {
         followsDrinkClock = false
         localDrinkReview.cancel()
         closeDraftCard(.discarded)
-        pendingDraft = nil; pendingSleep = nil; pendingCheckIn = nil; pendingMessageID = nil
+        pendingDraft = nil; pendingSleep = nil; pendingCheckIn = nil; pendingMessageID = nil; typedEntry = nil; shortcutProvenance = nil
         closeCutoff()
     }
     func refresh(_ card: AssistantCard, app: AppModel) {
@@ -948,7 +956,7 @@ final class AssistantModel {
             ? TypedDrinkEntry.receiptDescription($0) : nil } ?? ""
         retireEditor()
         localDrinkReview.didPersist()
-        pendingDraft = nil; pendingMessageID = nil; typedEntry = nil
+        pendingDraft = nil; pendingMessageID = nil; typedEntry = nil; shortcutProvenance = nil
         followsDrinkClock = false
         receipt(recordID: dose.id, kind: "caffeine", app: app, title: "Caffeine saved", detail: detail)
     }

@@ -16,10 +16,6 @@ struct AssistantCardView: View {
     /// The KSS explanation and citation, behind the question's info button.
     @State private var showsKSSInfo = false
     @State private var days = 7
-    @State private var query = ""
-    @State private var source = "All sources"
-    @State private var historyDays = 0
-    @State private var historyLimit = 30
     @State private var editingDose: DoseSheet?
     /// The caffeine entry whose Sleep Impact sheet is open.
     @State private var impactDose: Dose?
@@ -33,7 +29,7 @@ struct AssistantCardView: View {
     @State private var showModelDetails = false
     @State private var projectionMode: EnergyTimelineChart.DisplayMode?
 
-    private enum CardField: Hashable { case amount, source, note, search }
+    fileprivate enum CardField: Hashable { case amount, source, note, search }
 
     private var snapshotClock: LocalClock { LocalClock(timeZone: TimeZone(identifier: card.timeZone) ?? .current) }
     private var snapshotText: DateText { .localized(timeZone: snapshotClock.timeZone) }
@@ -396,7 +392,14 @@ struct AssistantCardView: View {
             metricRows
             Button(card.state == .saved ? "Take another test" : "Start \(Vigilance.durationAdjective) test") { assistant.historySheet = .reactionTest }
                 .buttonStyle(.auroraPrimary).accessibilityIdentifier("assistant-reaction-start")
-        case .history: history
+        case .history:
+            AssistantHistorySection(
+                card: card,
+                snapshotClock: snapshotClock,
+                snapshotText: snapshotText,
+                focusedField: $field,
+                onEdit: edit
+            )
         case .exports: exports
         case .energyProjection: projection
         case .energyCheckIn: checkInEditor
@@ -674,41 +677,6 @@ struct AssistantCardView: View {
             }
         }
     }
-    /// One-tap drinks, favorites first: each fills the drink and amount,
-    /// which stay editable before Save.
-    private func drinkChips(selected draft: CustomDoseDraft) -> some View {
-        VStack(alignment: .leading, spacing: Metrics.xs) {
-            Text("Choose a serving for an estimate, or enter the mg on the label.")
-                .font(.footnote).foregroundStyle(Palette.textSecondary)
-            LazyVGrid(columns: [GridItem(typeSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: 132), spacing: Metrics.xs)], spacing: Metrics.xs) {
-                ForEach(CaffeinePreset.ordered(favorites: app.state.prefs.favoriteDrinkIDs)) { preset in
-                    let chosen = draft.source == preset.label && draft.mg == numberText(preset.mg)
-                    Button {
-                        assistant.updateDrink {
-                            $0.source = preset.label
-                            $0.mg = numberText(preset.mg)
-                        }
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text(preset.id == "drip" ? "Coffee" : preset.id == "energy" ? "Energy drink" : preset.label)
-                                .font(.subheadline.weight(.semibold))
-                            Text("\(TypedDrinkEntry.presetServings[preset.id]?.serving ?? "") · \(numberText(preset.mg)) mg")
-                                .font(.footnote.monospacedDigit())
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(Metrics.xs)
-                        .frame(maxWidth: .infinity, minHeight: Metrics.minimumTouchTarget)
-                        .foregroundStyle(chosen ? Palette.primaryButtonText : Palette.textPrimary)
-                        .background(chosen ? Palette.tint : Palette.cardMuted, in: RoundedRectangle(cornerRadius: Metrics.controlRadius))
-                    }
-                    .buttonStyle(.auroraPress)
-                    .accessibilityAddTraits(chosen ? .isSelected : [])
-                    .accessibilityIdentifier("assistant-drink-\(preset.id)")
-                }
-            }
-        }
-    }
-
     private func saveDrink() {
         guard draftActive else { return }
         assistant.saveDose(app: app)
@@ -730,18 +698,23 @@ struct AssistantCardView: View {
         if draftActive, let draft = assistant.pendingDraft {
             VStack(alignment: .leading, spacing: Metrics.md) {
                 if let proposal = assistant.localDrinkReview.proposal {
-                    LabeledContent("Drink", value: proposal.draft.source)
-                    LabeledContent("Caffeine", value: proposal.draft.mg + " mg")
-                    Text(proposal.provenance).font(Typography.source)
+                    valueRow("Drink", proposal.draft.source)
+                    valueRow("Caffeine", proposal.draft.mg + " mg")
+                    Text(proposal.provenance)
+                        .font(Typography.source)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(snapshotText.fullDateTime(proposal.draft.timestamp) + " · " + proposal.timeZone)
                         .font(Typography.source)
-                    Text("To change these fields, Discard and state the complete drink again.").font(.footnote)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("To change these fields, Discard and state the complete drink again.")
+                        .font(.footnote)
+                        .fixedSize(horizontal: false, vertical: true)
                     draftActions(save: "Save Caffeine", saveID: "assistant-dose-save",
                                  disabled: !assistant.localDrinkReview.canSave(draft) || CaffeineLog.validate(draft, now: AppModel.currentMillis()) != .valid) {
                         reviewDrink()
                     }
                 } else {
-                    drinkChips(selected: draft)
+                    CaffeineServingBar(draft: draft)
                     LabeledField(label: "Amount", unit: "mg", isFocused: field == .amount) {
                         TextField(typeSize.isAccessibilitySize ? "" : "Enter amount", text: Binding(get: { assistant.pendingDraft?.mg ?? "" }, set: { value in assistant.updateDrink { $0.mg = value } }))
                             .keyboardType(.numberPad).font(Typography.evidence).monospacedDigit().focused($field, equals: .amount)
@@ -780,7 +753,10 @@ struct AssistantCardView: View {
                             assistant.updateDrink { $0.timestamp = app.now }
                         }.buttonStyle(.auroraPress)
                     }
-                    Text(assistant.draftSourceLine).font(Typography.source).foregroundStyle(Palette.textSecondary)
+                    Text(assistant.draftSourceLine)
+                        .font(Typography.source)
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("assistant-dose-source-line")
                     draftActions(save: "Save Caffeine", saveID: "assistant-dose-save", disabled: false) { reviewDrink() }
                 }
@@ -888,57 +864,6 @@ struct AssistantCardView: View {
             Text(series.comparison).font(.footnote).foregroundStyle(Palette.textSecondary)
         }
     }
-    private var history: some View {
-        VStack(alignment: .leading, spacing: Metrics.sm) {
-            LabeledField(label: "Search", isFocused: field == .search) {
-                TextField(typeSize.isAccessibilitySize ? "" : "Search records", text: $query)
-                    .font(Typography.evidence).focused($field, equals: .search)
-                    .accessibilityLabel("Search history").accessibilityIdentifier("assistant-history-search")
-            }
-            Picker("Date Range", selection: $historyDays) {
-                Text("7d").accessibilityLabel("7 days").tag(7)
-                Text("30d").accessibilityLabel("30 days").tag(30)
-                Text("All").tag(0)
-            }
-            .pickerStyle(.segmented)
-            Picker("Source", selection: $source) { ForEach(["All sources", "Manual", "Health", "Sample Data", "Recorded"], id: \.self) { Text($0).tag($0) } }
-            // Filtered once per body; it scans every record in the snapshot.
-            let records = filteredRecords
-            let shown = records.prefix(historyLimit)
-            let samples = shown.filter(\.isSample)
-            if records.isEmpty { Text("No matching records in this snapshot.").foregroundStyle(Palette.textSecondary) }
-            ForEach(shown.filter { !$0.isSample }, id: \.identity) { historyRow($0) }
-            // Sample Data is labeled once, above its own rows.
-            if !samples.isEmpty {
-                SampleDataBadge().padding(.top, Metrics.xs)
-                ForEach(samples, id: \.identity) { historyRow($0) }
-            }
-            if records.count > historyLimit { Button("Show more records (\(records.count) total)") { historyLimit += 30 }.frame(minHeight: Metrics.minimumTouchTarget) }
-        }
-    }
-    private func historyRow(_ row: AssistantCard.Record) -> some View {
-        // A sample row's source is the section's badge.
-        let source = row.isSample ? [] : [row.source]
-        let zone = snapshotClock.timeZone.abbreviation(for: Date(timeIntervalSince1970: row.date / 1000)) ?? card.timeZone
-        let when = row.kind == "caffeine" ? snapshotText.fullDateTime(row.date) + " " + zone : snapshotText.weekdayDate(row.date)
-        let detail = ([when] + source + [row.editable ? "Edit" : "Read-only"]).joined(separator: " · ")
-        return Button { edit(row) } label: {
-            HStack(spacing: Metrics.sm) {
-                VStack(alignment: .leading, spacing: Metrics.xxs) {
-                    Text(row.title + " · " + row.detail).font(.subheadline.weight(.medium)).monospacedDigit()
-                    Text(detail).font(Typography.source).foregroundStyle(Palette.textSecondary)
-                }
-                Spacer(minLength: 0)
-                if row.editable { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.textTertiary).accessibilityHidden(true) }
-            }.frame(maxWidth: .infinity, minHeight: Metrics.minimumTouchTarget, alignment: .leading).contentShape(Rectangle())
-        }.buttonStyle(.auroraPress).disabled(!row.editable)
-    }
-    private var filteredRecords: [AssistantCard.Record] {
-        let start = historyDays == 0 ? -Double.greatestFiniteMagnitude : snapshotClock.addingDays(-(historyDays - 1), to: snapshotClock.startOfDay(card.capturedAt))
-        return card.records.filter { row in
-            row.date >= start && (source == "All sources" || row.source == source) && (query.isEmpty || (row.title + " " + row.detail + " " + row.kind).localizedCaseInsensitiveContains(query))
-        }
-    }
     private func edit(_ row: AssistantCard.Record) {
         let current = AssistantCards.make(.history, state: app.state, now: app.now, clock: app.clock, text: app.text).records.first { $0.identity == row.identity }
         guard current == row else { assistant.failure = "This record changed. Refresh history before editing."; return }
@@ -978,6 +903,179 @@ struct AssistantCardView: View {
                 assistant.appendCard(receipt)
             }) { assistant.showCalendarSettings = true }
         }
+    }
+}
+
+private struct AssistantHistorySection: View {
+    let card: AssistantCard
+    let snapshotClock: LocalClock
+    let snapshotText: DateText
+    var focusedField: FocusState<AssistantCardView.CardField?>.Binding
+    let onEdit: (AssistantCard.Record) -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var query = ""
+    @State private var source = "All sources"
+    @State private var historyDays = 0
+    @State private var historyDrinkFilter: CaffeineHistoryFilter.DrinkFilter = .all
+    @State private var historyLimit = 30
+
+    var body: some View {
+        let drinkOptions = self.drinkOptions
+        let records = self.filteredRecords
+        VStack(alignment: .leading, spacing: Metrics.sm) {
+            searchSection
+            filterControls(drinkOptions: drinkOptions)
+            recordsList(records: records)
+        }
+    }
+
+    private var searchSection: some View {
+        VStack(alignment: .leading, spacing: Metrics.sm) {
+            LabeledField(label: "Search saved history", isFocused: focusedField.wrappedValue == .search) {
+                TextField(typeSize.isAccessibilitySize ? "" : "Search saved records", text: $query)
+                    .font(Typography.evidence)
+                    .focused(focusedField, equals: .search)
+                    .accessibilityLabel("Search saved history")
+                    .accessibilityIdentifier("assistant-history-search")
+            }
+            Text(CaffeineSearchScope.savedHistory.scopeNotice)
+                .font(.caption)
+                .foregroundStyle(Palette.textSecondary)
+        }
+    }
+
+    @ViewBuilder
+    private func filterControls(drinkOptions: [CaffeineHistoryFilter.DrinkOption]) -> some View {
+        Picker("Date Range", selection: $historyDays) {
+            Text("7d").accessibilityLabel("7 days").tag(7)
+            Text("30d").accessibilityLabel("30 days").tag(30)
+            Text("All").tag(0)
+        }
+        .pickerStyle(.segmented)
+        Picker("Source", selection: $source) {
+            ForEach(["All sources", "Manual", "Health", "Sample Data", "Recorded"], id: \.self) { item in
+                Text(item).tag(item)
+            }
+        }
+        if drinkOptions.count > 1 {
+            Picker("Drink", selection: $historyDrinkFilter) {
+                ForEach(drinkOptions) { option in
+                    Text("\(option.label) (\(option.count))").tag(option.filter)
+                }
+            }
+            .accessibilityIdentifier("assistant-history-drink-filter")
+        }
+    }
+
+    @ViewBuilder
+    private func recordsList(records: [AssistantCard.Record]) -> some View {
+        let shown = records.prefix(historyLimit)
+        let samples = shown.filter(\.isSample)
+        if records.isEmpty {
+            emptyState
+        }
+        ForEach(shown.filter { !$0.isSample }, id: \.identity) { row in
+            historyRow(row)
+        }
+        // Sample Data is labeled once, above its own rows.
+        if !samples.isEmpty {
+            SampleDataBadge().padding(.top, Metrics.xs)
+            ForEach(samples, id: \.identity) { row in
+                historyRow(row)
+            }
+        }
+        if records.count > historyLimit {
+            Button("Show more records (\(records.count) total)") {
+                historyLimit += 30
+            }
+            .frame(minHeight: Metrics.minimumTouchTarget)
+        }
+    }
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: Metrics.xs) {
+            Text("No matching records in this snapshot.").foregroundStyle(Palette.textSecondary)
+            if !trimmedQuery.isEmpty || source != "All sources" || historyDays != 0 || historyDrinkFilter != .all {
+                Button("Clear Filters") {
+                    query = ""
+                    source = "All sources"
+                    historyDays = 0
+                    historyDrinkFilter = .all
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Palette.tint)
+                .frame(minHeight: Metrics.minimumTouchTarget)
+            }
+        }
+    }
+
+    private func historyRow(_ row: AssistantCard.Record) -> some View {
+        // A sample row's source is the section's badge.
+        let rowSource = row.isSample ? [] : [row.source]
+        let zone = snapshotClock.timeZone.abbreviation(for: Date(timeIntervalSince1970: row.date / 1000)) ?? card.timeZone
+        let when = row.kind == "caffeine" ? snapshotText.fullDateTime(row.date) + " " + zone : snapshotText.weekdayDate(row.date)
+        let detail = ([when] + rowSource + [row.editable ? "Edit" : "Read-only"]).joined(separator: " · ")
+        return Button { onEdit(row) } label: {
+            HStack(spacing: Metrics.sm) {
+                VStack(alignment: .leading, spacing: Metrics.xxs) {
+                    Text(row.title + " · " + row.detail).font(.subheadline.weight(.medium)).monospacedDigit()
+                    Text(detail).font(Typography.source).foregroundStyle(Palette.textSecondary)
+                }
+                Spacer(minLength: 0)
+                if row.editable {
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.textTertiary).accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: Metrics.minimumTouchTarget, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.auroraPress)
+        .disabled(!row.editable)
+    }
+
+    private var rangeStart: Millis? {
+        CaffeineHistoryFilter.rangeStart(
+            rangeDays: historyDays == 0 ? nil : historyDays,
+            now: card.capturedAt,
+            clock: snapshotClock
+        )
+    }
+
+    private var drinkOptions: [CaffeineHistoryFilter.DrinkOption] {
+        let start = rangeStart
+        var labels: [String?] = []
+        for row in card.records where row.kind == "caffeine" {
+            if let start, row.date < start { continue }
+            labels.append(row.title)
+        }
+        return CaffeineHistoryFilter.drinkOptions(
+            fromSourceLabels: labels,
+            activeFilter: historyDrinkFilter,
+            treatGenericCaffeineAsUnnamed: true
+        )
+    }
+
+    private var filteredRecords: [AssistantCard.Record] {
+        let start = rangeStart
+        return card.records.filter { matches($0, since: start) }
+    }
+
+    private func matches(_ row: AssistantCard.Record, since start: Millis?) -> Bool {
+        if let start, row.date < start { return false }
+        if historyDrinkFilter != .all {
+            guard row.kind == "caffeine", historyDrinkFilter.matchesSourceLabel(row.title) else { return false }
+        }
+        if source != "All sources", row.source != source { return false }
+        if !trimmedQuery.isEmpty {
+            let haystack = row.title + " " + row.detail + " " + row.kind
+            guard haystack.localizedCaseInsensitiveContains(trimmedQuery) else { return false }
+        }
+        return true
     }
 }
 

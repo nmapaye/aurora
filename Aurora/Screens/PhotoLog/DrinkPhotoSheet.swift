@@ -178,8 +178,11 @@ struct DrinkPhotoSheet: View {
                 }
                 .accessibilityIdentifier("photo-log-candidate-\(candidate.entry.id)")
             }
-            TextField("Search the database", text: $search).textInputAutocapitalization(.never).autocorrectionDisabled()
+            TextField(CaffeineSearchScope.caffeineCatalog.prompt, text: $search).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .accessibilityIdentifier("photo-log-search")
+            Text(CaffeineSearchScope.caffeineCatalog.scopeNotice)
+                .font(.caption)
+                .foregroundStyle(Palette.textSecondary)
             if !search.trimmingCharacters(in: .whitespaces).isEmpty {
                 let results = DrinkPhotoMatcher.search(search, in: db)
                 if results.isEmpty { Text(DrinkPhotoConfirmation.notInDatabaseTitle).foregroundStyle(Palette.textSecondary).accessibilityIdentifier("photo-log-search-not-found") }

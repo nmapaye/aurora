@@ -144,6 +144,9 @@ public struct Prefs: Equatable, Sendable {
     /// Planned bedtime chosen by the person, in minutes after midnight
     /// (0...1439). Nil until explicitly set; never silently populated.
     public var plannedBedtimeMinute: Int?
+    /// Personal serving shortcuts, pinned ordering, and hidden shortcut/recent
+    /// preferences. Optional and isn't written while unset.
+    public var servingWorkflow: ServingWorkflowSettings?
 
     public static let defaultHalfLife: Double = 5
     public static let defaultTargetSleep: Double = 8
@@ -178,7 +181,8 @@ public struct Prefs: Equatable, Sendable {
         repeatDrinks: RepeatDrinkSettings? = nil,
         personalCircadianPhase: Bool? = nil,
         gradualCaffeineOnset: Bool? = nil,
-        plannedBedtimeMinute: Int? = nil
+        plannedBedtimeMinute: Int? = nil,
+        servingWorkflow: ServingWorkflowSettings? = nil
     ) {
         self.halfLife = halfLife
         self.targetSleep = targetSleep
@@ -192,6 +196,7 @@ public struct Prefs: Equatable, Sendable {
         self.personalCircadianPhase = personalCircadianPhase
         self.gradualCaffeineOnset = gradualCaffeineOnset
         self.plannedBedtimeMinute = plannedBedtimeMinute
+        self.servingWorkflow = servingWorkflow
     }
 }
 
@@ -208,7 +213,7 @@ extension Prefs: Codable {
 
     enum CodingKeys: String, CodingKey {
         case halfLife, targetSleep, tz, notifyCutoff, displayName, favoriteDrinkIDs, wakeReminders, repeatDrinks
-        case personalCircadianPhase, gradualCaffeineOnset, plannedBedtimeMinute
+        case personalCircadianPhase, gradualCaffeineOnset, plannedBedtimeMinute, servingWorkflow
         /// Legacy keys older builds require.
         case cutoffHour, dailyLimitMg
         /// The real values, which older builds ignore.
@@ -240,6 +245,7 @@ extension Prefs: Codable {
         personalCircadianPhase = try container.decodeIfPresent(Bool.self, forKey: .personalCircadianPhase)
         gradualCaffeineOnset = try container.decodeIfPresent(Bool.self, forKey: .gradualCaffeineOnset)
         plannedBedtimeMinute = try container.decodeIfPresent(Int.self, forKey: .plannedBedtimeMinute)
+        servingWorkflow = try container.decodeIfPresent(ServingWorkflowSettings.self, forKey: .servingWorkflow)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -261,6 +267,7 @@ extension Prefs: Codable {
         try container.encodeIfPresent(personalCircadianPhase, forKey: .personalCircadianPhase)
         try container.encodeIfPresent(gradualCaffeineOnset, forKey: .gradualCaffeineOnset)
         try container.encodeIfPresent(plannedBedtimeMinute, forKey: .plannedBedtimeMinute)
+        try container.encodeIfPresent(servingWorkflow?.normalized(), forKey: .servingWorkflow)
     }
 }
 
