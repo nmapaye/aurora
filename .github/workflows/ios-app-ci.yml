@@ -12,6 +12,9 @@ on:
       - 'Aurora.xcodeproj/**'
       - 'Config/**'
       - '.github/workflows/ios-app-ci.yml'
+      - '.github/workflows/release.yml'
+      - '.github/scripts/check_release_gates.py'
+      - '.github/scripts/test_release_gates.py'
       - '.github/scripts/xcode-annotate.py'
       - '.github/scripts/verify_xcresult.py'
       - '.github/scripts/test_xcresult.py'
@@ -69,7 +72,7 @@ jobs:
           # the base branch, so this lists what the PR changes.
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "$changed"
-          if grep -qE '^(scripts/check-design-tokens\.py$|Aurora/|AuroraCore/|AuroraTests/|AuroraUITests/|Aurora\.xcodeproj/|Config/|\.github/workflows/ios-app-ci\.yml$|\.github/scripts/(xcode-annotate|verify_xcresult|test_xcresult|verify_beta_scope|test_beta_scope|soft_cancel_rerun|test_soft_cancel_rerun|keyboard_minimize_check|test_keyboard_minimize_check)\.py$|\.github/scripts/keyboard-mode-log\.sh$|\.github/scripts/fixtures/(soft_cancel|keyboard_minimize)/)' <<< "$changed"; then
+          if grep -qE '^(scripts/check-design-tokens\.py$|Aurora/|AuroraCore/|AuroraTests/|AuroraUITests/|Aurora\.xcodeproj/|Config/|\.github/workflows/(ios-app-ci|release)\.yml$|\.github/scripts/(check_release_gates|test_release_gates|xcode-annotate|verify_xcresult|test_xcresult|verify_beta_scope|test_beta_scope|soft_cancel_rerun|test_soft_cancel_rerun|keyboard_minimize_check|test_keyboard_minimize_check)\.py$|\.github/scripts/keyboard-mode-log\.sh$|\.github/scripts/fixtures/(soft_cancel|keyboard_minimize)/)' <<< "$changed"; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
           else
             echo "relevant=false" >> "$GITHUB_OUTPUT"

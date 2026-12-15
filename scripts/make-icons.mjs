@@ -7,6 +7,10 @@
 //
 // Xcode owns Aurora/Assets.xcassets. This script overwrites only the PNGs
 // listed at the bottom; the catalog Contents.json files are edited by hand.
+import { realpathSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
 // Mirrors Aurora/Theme/Palette.swift, `AuroraMark` in Aurora/App/AuroraApp.swift,
@@ -60,34 +64,59 @@ const glyph = (waveFill, dotFill, scale = 0.84) => `
 const icon = (body) =>
   `<svg width="1024" height="1024" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">${defs}${body}</svg>`;
 
-const lightIcon = icon(`
+export const lightIcon = icon(`
   <rect width="128" height="128" fill="url(#bgLight)"/>
   ${glyph('url(#waveLight)', INK_TEXT)}`);
 
-const darkIcon = icon(`
+export const darkIcon = icon(`
   <rect width="128" height="128" fill="url(#bgDark)"/>
   ${glyph('url(#waveDark)', IVORY_TEXT)}`);
 
 // Tinted: grayscale glyph on transparent — the system supplies the backdrop
 // and applies the user's tint color.
-const tintedIcon = icon(glyph('url(#waveTint)', '#FFFFFF'));
+export const tintedIcon = icon(glyph('url(#waveTint)', '#FFFFFF'));
 
-const png = (s) => sharp(Buffer.from(s)).png();
+export const png = (s) => sharp(Buffer.from(s)).png();
 // App Store Connect rejects an App Store icon with an alpha channel
 // (ITMS-90717), even a fully opaque one. The light icon fills its square,
-// so dropping the channel doesn't change a pixel.
-const opaquePng = (s) => sharp(Buffer.from(s)).removeAlpha().png();
+// so flattening and dropping the channel keeps every pixel identical.
+export const opaquePng = (s) => sharp(Buffer.from(s)).flatten().removeAlpha().png();
+export const renderIconPng = (svg, { opaque = false } = {}) =>
+  opaque ? opaquePng(svg) : png(svg);
+
 const CATALOG = 'Aurora/Assets.xcassets';
 const ICONSET = `${CATALOG}/AppIcon.appiconset`;
 
-// iOS appearance variants (sources)
-await png(lightIcon).toFile('assets/icons/ios-light.png');
-await png(darkIcon).toFile('assets/icons/ios-dark.png');
-await png(tintedIcon).toFile('assets/icons/ios-tinted.png');
-// Primary source/store icon — the ivory brand variant
-await png(lightIcon).toFile('assets/icon.png');
-await png(lightIcon).toFile('assets/icons/app-icon.png');
-// Xcode asset catalog
-await opaquePng(lightIcon).toFile(`${ICONSET}/App-Icon-1024x1024@1x.png`);
-await png(darkIcon).toFile(`${ICONSET}/App-Icon-dark-1024x1024@1x.png`);
-await png(tintedIcon).toFile(`${ICONSET}/App-Icon-tinted-1024x1024@1x.png`);
+export const ICON_OUTPUTS = [
+  // iOS appearance variants (sources)
+  { path: 'assets/icons/ios-light.png', svg: lightIcon, opaque: false },
+  { path: 'assets/icons/ios-dark.png', svg: darkIcon, opaque: false },
+  { path: 'assets/icons/ios-tinted.png', svg: tintedIcon, opaque: false },
+  // Primary source/store icon — the ivory brand variant
+  { path: 'assets/icon.png', svg: lightIcon, opaque: false },
+  { path: 'assets/icons/app-icon.png', svg: lightIcon, opaque: false },
+  // Xcode asset catalog
+  { path: `${ICONSET}/App-Icon-1024x1024@1x.png`, svg: lightIcon, opaque: true },
+  { path: `${ICONSET}/App-Icon-dark-1024x1024@1x.png`, svg: darkIcon, opaque: false },
+  { path: `${ICONSET}/App-Icon-tinted-1024x1024@1x.png`, svg: tintedIcon, opaque: false },
+];
+
+export async function generateIcons({
+  rootDir = process.cwd(),
+  outputs = ICON_OUTPUTS,
+} = {}) {
+  for (const { path: relPath, svg, opaque } of outputs) {
+    const outPath = path.resolve(rootDir, relPath);
+    await mkdir(path.dirname(outPath), { recursive: true });
+    await renderIconPng(svg, { opaque }).toFile(outPath);
+  }
+}
+
+const isDirectRun =
+  Boolean(process.argv[1]) &&
+  realpathSync(path.resolve(process.argv[1])) ===
+    realpathSync(fileURLToPath(import.meta.url));
+
+if (isDirectRun) {
+  await generateIcons();
+}

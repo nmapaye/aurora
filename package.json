@@ -9,6 +9,7 @@
   },
   "scripts": {
     "icons": "node scripts/make-icons.mjs",
+    "icons:test": "node --test scripts/make-icons.test.mjs",
     "site:dev": "npm --prefix website run dev",
     "site:build": "npm --prefix website run build",
     "site:type-check": "npm --prefix website run type-check",
@@ -17,6 +18,6 @@
     "contrib:paint": "node scripts/paint-contribs.js"
   },
   "devDependencies": {
-    "sharp": "^0.35.4"
+    "sharp": "^0.35.6"
   }
 }
