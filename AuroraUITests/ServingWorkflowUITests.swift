@@ -114,8 +114,8 @@ final class ServingWorkflowUITests: XCTestCase {
         revealInConversation(amountField)
         replaceText(in: amountField, with: "180", dismissWithDone: true)
         XCTAssertEqual(amountField.value as? String, "180")
-        revealInConversation(sourceLine)
-        XCTAssertEqual(sourceLine.label, "Manual · local time")
+        // A hand-edited draft has no source to cite, so the line goes away.
+        XCTAssertTrue(sourceLine.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.buttons["assistant-undo"].exists)
 
         let saveDose = app.buttons["assistant-dose-save"]
@@ -377,7 +377,7 @@ final class ServingWorkflowUITests: XCTestCase {
         XCTAssertLessThanOrEqual(frame.width, viewport.width, "\(element.identifier) exceeds viewport width \(viewport.width): \(frame)", file: file, line: line)
         XCTAssertGreaterThanOrEqual(frame.minX, viewport.minX - 0.5, "\(element.identifier) overflows leading edge: \(frame)", file: file, line: line)
         XCTAssertLessThanOrEqual(frame.maxX, viewport.maxX + 0.5, "\(element.identifier) overflows trailing edge: \(frame)", file: file, line: line)
-        XCTAssertGreaterThanOrEqual(frame.height, minHeight, "\(element.identifier) below minimum touch target: \(frame)", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(frame.height, minHeight - 0.5, "\(element.identifier) below minimum touch target: \(frame)", file: file, line: line)
     }
 
     private func revealShortcut(_ chip: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {

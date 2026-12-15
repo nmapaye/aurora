@@ -277,6 +277,8 @@ import Testing
         #expect(app.state.doses.isEmpty)
         #expect(assistant.conversation.messages.last?.card?.state == .undone)
 
+        // Typed drinks save on Send by default; ask for a draft so its source line shows.
+        assistant.savePolicySetting = .confirm
         assistant.send("12oz coffee", app: app)
         #expect(assistant.visibleDraftProvenance?.hasPrefix("USDA · FDC 171890") == true)
         #expect(assistant.visibleDraftProvenance?.contains("local time") == false)
