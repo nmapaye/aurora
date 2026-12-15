@@ -17,7 +17,7 @@ import Testing
     }
 
     private func setup(_ directory: URL) -> (AppModel, AssistantModel, Scheduler) {
-        let app = AppModel(makeStore: { StateStore(directory: directory.appendingPathComponent("records")) }, legacy: { nil })
+        let app = AppModel(reminders: ReminderService(backend: DailyReminderSyncTests.ScriptedBackend()), makeStore: { StateStore(directory: directory.appendingPathComponent("records")) }, legacy: { nil })
         app.load()
         let assistant = AssistantModel(calendars: calendars(), makeStore: { ConversationStore(directory: directory) })
         let scheduler = Scheduler()

@@ -1,8 +1,8 @@
 import Foundation
 
-/// Typed drink entries with Apple Intelligence off (CPO, Nov 16). A small,
+/// Typed drink entries independent of model availability. A small,
 /// deterministic reader for one drink: "12oz coffee", "espresso 64mg",
-/// "tea at 9am", "celsius". It only fills the entry card and never saves;
+/// "tea at 9am", "celsius". The reader never saves directly.
 /// whether a card may save at once is `SavePolicy`'s decision. Every amount
 /// is the person's own typed mg, a Quick Add chip value, or a bundled
 /// database record (scaled only for generic USDA records), and the card

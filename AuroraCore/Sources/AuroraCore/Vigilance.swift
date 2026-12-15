@@ -457,8 +457,7 @@ public enum Vigilance {
         )
     }
 
-    /// A run that recorded at least one timed response (valid or slow) is
-    /// saved; one with only misses and false starts isn't.
+    /// Slow responses are timed too. Saving also requires a valid tap.
     public static func hasTimedResponse(_ state: VigilanceTaskState) -> Bool {
         state.trials.contains { $0.reactionMs != nil }
     }

@@ -12,7 +12,10 @@ import Testing
         app.load(); return app
     }
     func assistant() -> AssistantModel {
-        AssistantModel(calendars: CalendarService(providers: [], defaults: UserDefaults(suiteName: UUID().uuidString)!))
+        let assistant = AssistantModel(calendars: CalendarService(providers: [], defaults: UserDefaults(suiteName: UUID().uuidString)!))
+        // Exercise model review independently of deterministic typed logging.
+        assistant.savePolicySetting = .confirm
+        return assistant
     }
     let input = "I had 80 mg tea now"
     let spans = LocalDrinkUnderstanding.Evidence(route: "log", drink: "tea", amount: "80 mg", time: "now")

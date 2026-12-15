@@ -22,6 +22,7 @@ import Testing
         model = AppModel(
             clock: LocalClock(timeZone: TimeZone(identifier: "America/Los_Angeles")!),
             health: health,
+            reminders: ReminderService(backend: DailyReminderSyncTests.ScriptedBackend()),
             makeStore: { StateStore(directory: directory) },
             legacy: { LegacyImport(documents: docs) }
         )

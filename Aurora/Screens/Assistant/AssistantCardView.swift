@@ -9,6 +9,10 @@ struct AssistantCardView: View {
     @State private var metric = "Caffeine"
     /// The open draft's "nothing is saved yet" note, behind its info button.
     @State private var showsReviewInfo = false
+    @State private var checkingAmount = false
+    @State private var checkingSleep = false
+    @State private var undoReady = false
+    @State private var triedSaving = false
     /// The KSS explanation and citation, behind the question's info button.
     @State private var showsKSSInfo = false
     @State private var days = 7
@@ -68,6 +72,18 @@ struct AssistantCardView: View {
         }
         .sheet(item: $editingSleep, content: sleepEditor)
         .sheet(isPresented: $showModelDetails) { CaffeineModelDetailsSheet() }
+        .alert("Check the caffeine amount", isPresented: $checkingAmount) {
+            Button("Save \(assistant.pendingDraft?.mg ?? "") mg") { saveDrink() }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("Check the label and number of zeros. If you’re guessing, keep editing and choose a serving instead.")
+        }
+        .alert("Check the sleep dates and AM/PM", isPresented: $checkingSleep) {
+            Button("Save as entered") { if draftActive { assistant.saveSleep(app: app) } }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("This entry spans more than 16 hours. Check both days and times.")
+        }
     }
 
     /// The number pad has no return key; Done ends editing so the rest of
@@ -234,7 +250,7 @@ struct AssistantCardView: View {
                 if draftActive { InfoButton(topic: "Review", isShown: $showsReviewInfo) } else { StatusBadge(text: "Closed") }
             case .saved: SavedBadge(celebrate: justSaved)
             case .undone: StatusBadge(text: "Removed")
-            case .expired: StatusBadge(text: "Expired", tone: .warning)
+            case .expired: StatusBadge(text: card.unfinishedDrink == nil ? "Expired" : "Unfinished", tone: .warning)
             case .discarded: StatusBadge(text: "Discarded")
             case .failed: StatusBadge(text: "Not saved", tone: .error)
             case .loading: EmptyView()
@@ -315,7 +331,7 @@ struct AssistantCardView: View {
         return [Date(timeIntervalSince1970: app.clock.addingDays(1, to: app.clock.startOfDay(now)) / 1000 + 1)]
     }
     @ViewBuilder private var refreshButton: some View {
-        if card.refreshIntent != nil {
+        if card.refreshIntent != nil && card.unfinishedDrink == nil {
             // One verb on every card: drafts and snapshots both refresh.
             Button { assistant.refresh(card, app: app) } label: {
                 Label { Text("Refresh") } icon: { Image(systemName: "arrow.clockwise").accessibilityHidden(true) }
@@ -411,12 +427,15 @@ struct AssistantCardView: View {
         case .receipt where card.recordKind == "checkin":
             checkInReceipt
         case .receipt:
+            if card.state == .expired {
+                Button("Open records") { assistant.historySheet = .history }.buttonStyle(.auroraSecondary)
+            }
             ForEach(card.records, id: \.identity) { row in
                 let removed = card.state == .undone
                 VStack(alignment: .leading, spacing: Metrics.xxs) {
                     valueRow(row.title, row.detail, labelFont: Typography.evidence, labelColor: removed ? Palette.textSecondary : Palette.textPrimary)
                         .strikethrough(removed)
-                    Text(row.source + " · " + snapshotText.fullDateTime(row.date)).font(Typography.source).foregroundStyle(Palette.textSecondary)
+                    Text(row.source + " · " + snapshotText.fullDateTime(row.date) + " " + (snapshotClock.timeZone.abbreviation(for: Date(timeIntervalSince1970: row.date / 1000)) ?? card.timeZone)).font(Typography.source).foregroundStyle(Palette.textSecondary)
                 }
                 .foregroundStyle(removed ? Palette.textSecondary : Palette.textPrimary)
                 .accessibilityElement(children: .combine)
@@ -424,11 +443,24 @@ struct AssistantCardView: View {
             metricRows
             if card.state == .saved, card.recordKind == "caffeine", let id = card.recordID,
                let dose = app.state.doses.first(where: { $0.id == id }) {
+                Button("Edit drink or time") { editingDose = .edit(dose) }
+                    .buttonStyle(.auroraSecondary).accessibilityIdentifier("assistant-edit-dose")
                 Button { app.tick(); impactDose = dose } label: { Label("Sleep Impact", systemImage: "moon.zzz") }
                     .buttonStyle(.auroraSecondary).accessibilityIdentifier("assistant-sleep-impact")
             }
             if card.state == .saved && card.recordID != nil && !card.title.lowercased().contains("updated") {
-                Button("Undo Entry") { assistant.undoReceipt(message, app: app) }.buttonStyle(.auroraSecondary).accessibilityIdentifier("assistant-undo")
+                HStack {
+                    Button("Undo Entry") { assistant.undoReceipt(message, app: app) }
+                        .buttonStyle(.auroraSecondary)
+                        .accessibilityIdentifier("assistant-undo")
+                        .disabled(!undoReady)
+                        .task(id: message.id) {
+                            if assistant.lastEntryReceipt == message.id, let saved = assistant.lastEntrySave {
+                                try? await ContinuousClock().sleep(until: saved.advanced(by: .seconds(1)))
+                            }
+                            if !Task.isCancelled { undoReady = true }
+                        }
+                }
                     .transition(Motion.stateTransition(reduceMotion: reduceMotion))
             }
         }
@@ -645,20 +677,29 @@ struct AssistantCardView: View {
     /// One-tap drinks, favorites first: each fills the drink and amount,
     /// which stay editable before Save.
     private func drinkChips(selected draft: CustomDoseDraft) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Metrics.xs) {
+        VStack(alignment: .leading, spacing: Metrics.xs) {
+            Text("Choose a serving for an estimate, or enter the mg on the label.")
+                .font(.footnote).foregroundStyle(Palette.textSecondary)
+            LazyVGrid(columns: [GridItem(typeSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: 132), spacing: Metrics.xs)], spacing: Metrics.xs) {
                 ForEach(CaffeinePreset.ordered(favorites: app.state.prefs.favoriteDrinkIDs)) { preset in
                     let chosen = draft.source == preset.label && draft.mg == numberText(preset.mg)
                     Button {
-                        assistant.pendingDraft?.source = preset.label
-                        assistant.pendingDraft?.mg = numberText(preset.mg)
+                        assistant.updateDrink {
+                            $0.source = preset.label
+                            $0.mg = numberText(preset.mg)
+                        }
                     } label: {
-                        Label { Text("\(preset.label) · \(numberText(preset.mg)) mg") } icon: { Image(systemName: preset.symbol).accessibilityHidden(true) }
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
-                            .padding(.horizontal, Metrics.sm)
-                            .frame(minHeight: Metrics.minimumTouchTarget)
-                            .foregroundStyle(chosen ? Palette.primaryButtonText : Palette.textPrimary)
-                            .background(chosen ? Palette.tint : Palette.cardMuted, in: Capsule())
+                        VStack(spacing: 2) {
+                            Text(preset.id == "drip" ? "Coffee" : preset.id == "energy" ? "Energy drink" : preset.label)
+                                .font(.subheadline.weight(.semibold))
+                            Text("\(TypedDrinkEntry.presetServings[preset.id]?.serving ?? "") · \(numberText(preset.mg)) mg")
+                                .font(.footnote.monospacedDigit())
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(Metrics.xs)
+                        .frame(maxWidth: .infinity, minHeight: Metrics.minimumTouchTarget)
+                        .foregroundStyle(chosen ? Palette.primaryButtonText : Palette.textPrimary)
+                        .background(chosen ? Palette.tint : Palette.cardMuted, in: RoundedRectangle(cornerRadius: Metrics.controlRadius))
                     }
                     .buttonStyle(.auroraPress)
                     .accessibilityAddTraits(chosen ? .isSelected : [])
@@ -666,11 +707,25 @@ struct AssistantCardView: View {
                 }
             }
         }
-        // Scrolls edge to edge inside the card, clipped at its border, while
-        // the first chip still lines up with the card's other content.
-        .contentMargins(.horizontal, Metrics.md, for: .scrollContent)
-        .padding(.horizontal, -Metrics.md)
     }
+
+    private func saveDrink() {
+        guard draftActive else { return }
+        assistant.saveDose(app: app)
+    }
+
+    private func reviewDrink() {
+        guard draftActive, let draft = assistant.pendingDraft else { return }
+        if assistant.submitNamedDrink(app: app) { return }
+        triedSaving = true
+        if let error = CaffeineLog.validate(draft, now: AppModel.currentMillis()).message {
+            field = .amount
+            AssistantView.announce(error)
+        } else if SavePolicy.needsReview(draft) {
+            checkingAmount = true
+        } else { saveDrink() }
+    }
+
     @ViewBuilder private var caffeineEditor: some View {
         if draftActive, let draft = assistant.pendingDraft {
             VStack(alignment: .leading, spacing: Metrics.md) {
@@ -683,35 +738,62 @@ struct AssistantCardView: View {
                     Text("To change these fields, Discard and state the complete drink again.").font(.footnote)
                     draftActions(save: "Save Caffeine", saveID: "assistant-dose-save",
                                  disabled: !assistant.localDrinkReview.canSave(draft) || CaffeineLog.validate(draft, now: AppModel.currentMillis()) != .valid) {
-                        assistant.saveDose(app: app)
+                        reviewDrink()
                     }
                 } else {
                     drinkChips(selected: draft)
                     LabeledField(label: "Amount", unit: "mg", isFocused: field == .amount) {
-                        TextField(typeSize.isAccessibilitySize ? "" : "Enter amount", text: Binding(get: { assistant.pendingDraft?.mg ?? "" }, set: { assistant.pendingDraft?.mg = $0 }))
+                        TextField(typeSize.isAccessibilitySize ? "" : "Enter amount", text: Binding(get: { assistant.pendingDraft?.mg ?? "" }, set: { value in assistant.updateDrink { $0.mg = value } }))
                             .keyboardType(.numberPad).font(Typography.evidence).monospacedDigit().focused($field, equals: .amount)
                             .accessibilityLabel("Amount, milligrams")
                             .accessibilityIdentifier("assistant-dose-amount")
                     }
                     // Mirrors Save's own validation once something is typed; Save
                     // stays enabled and still reports an empty amount itself.
-                    if !draft.mg.isEmpty, let problem = CaffeineLog.validate(draft, now: AppModel.currentMillis()).message {
-                        fieldProblem(problem)
+                    if triedSaving || !draft.mg.isEmpty, let problem = CaffeineLog.validate(draft, now: AppModel.currentMillis()).message {
+                        fieldProblem(problem).accessibilityIdentifier("assistant-amount-error")
                     }
                     LabeledField(label: "Drink or source", isFocused: field == .source) {
-                        TextField(typeSize.isAccessibilitySize ? "" : "Drink or source", text: Binding(get: { assistant.pendingDraft?.source ?? "" }, set: { assistant.pendingDraft?.source = $0 }))
+                        TextField(typeSize.isAccessibilitySize ? "" : "Drink or source", text: Binding(get: { assistant.pendingDraft?.source ?? "" }, set: { value in assistant.updateDrink { $0.source = value } }))
                             .font(Typography.evidence).focused($field, equals: .source)
                             .accessibilityLabel("Drink or source")
                             .accessibilityIdentifier("assistant-dose-source")
+                            .submitLabel(draft.mg.isEmpty && assistant.followsDrinkClock ? .send : .done)
+                            .onSubmit {
+                                if draftActive, !assistant.submitNamedDrink(app: app) { field = nil }
+                            }
                     }
-                    DateTimeField(label: "Recorded time", date: Binding(get: { Date(timeIntervalSince1970: (assistant.pendingDraft?.timestamp ?? app.now) / 1000) }, set: { assistant.pendingDraft?.timestamp = $0.timeIntervalSince1970 * 1000 }), id: "assistant-dose-time")
+                    if draft.mg.isEmpty && assistant.followsDrinkClock {
+                        Text("Or type a drink like “coffee” and press Send to log a standard serving.")
+                            .font(.footnote).foregroundStyle(Palette.textSecondary)
+                    }
+                    DateTimeField(label: assistant.followsDrinkClock ? "Time · now when saved" : "Recorded time", date: Binding(get: {
+                        Date(timeIntervalSince1970: (assistant.followsDrinkClock ? app.now : draft.timestamp) / 1000)
+                    }, set: { date in
+                        assistant.followsDrinkClock = false
+                        assistant.updateDrink { $0.timestamp = date.timeIntervalSince1970 * 1000 }
+                    }), id: "assistant-dose-time")
+                    if !assistant.followsDrinkClock {
+                        Button("Use current time") {
+                            app.tick()
+                            assistant.followsDrinkClock = true
+                            assistant.updateDrink { $0.timestamp = app.now }
+                        }.buttonStyle(.auroraPress)
+                    }
                     Text(assistant.draftSourceLine).font(Typography.source).foregroundStyle(Palette.textSecondary)
                         .accessibilityIdentifier("assistant-dose-source-line")
-                    draftActions(save: "Save Caffeine", saveID: "assistant-dose-save", disabled: false) { assistant.saveDose(app: app) }
+                    draftActions(save: "Save Caffeine", saveID: "assistant-dose-save", disabled: false) { reviewDrink() }
                 }
             }
             .transition(Motion.stateTransition(reduceMotion: reduceMotion))
-        } else { closedDraft(card.state == .saved ? "Saved. See the receipt below." : "This draft is closed. Refresh to record an entry.") }
+        } else if card.state == .expired, let draft = card.unfinishedDrink {
+            Text("Unfinished drink · " + (draft.source.isEmpty ? "No name" : draft.source) + (draft.mg.isEmpty ? "" : " · " + draft.mg + " mg"))
+            Button("Resume drink") { assistant.resumeDrink(message.id, app: app) }
+                .buttonStyle(.auroraSecondary).disabled(assistant.pendingMessageID != nil || assistant.processing)
+                .accessibilityIdentifier("resume-drink")
+        } else if card.state == .saved {
+            Text("See the receipt for the saved entry.")
+        } else { closedDraft("This draft is closed. Refresh to record an entry.") }
     }
     private func fieldProblem(_ text: String) -> some View {
         Label { Text(text) } icon: { Image(systemName: StatusTone.error.symbol).accessibilityHidden(true) }
@@ -759,17 +841,25 @@ struct AssistantCardView: View {
     @ViewBuilder private var sleepEditor: some View {
         if draftActive, let entry = assistant.pendingSleep {
             VStack(alignment: .leading, spacing: Metrics.md) {
+                Picker("Sleep type", selection: Binding(get: { entry.type }, set: { assistant.pendingSleep?.type = $0 })) {
+                    Text("Sleep").tag(SleepType.sleep)
+                    Text("Nap").tag(SleepType.nap)
+                }.pickerStyle(.segmented)
+                Text(entry.type == .nap ? "Alertness can dip briefly after waking." : "For overnight sleep, start on the day you went to bed.")
+                    .font(.footnote).foregroundStyle(Palette.textSecondary)
                 sleepTime("Start", key: \.start, id: "start")
                 sleepTime("End", key: \.end, id: "end")
                 // Duration and problems only once both times are the person's.
                 if let draft = entry.draft {
-                    valueRow("Duration", formatHoursMinutes(durationMs: max(0, draft.end - draft.start)))
+                    valueRow("Duration", draft.end < draft.start ? "Check dates" : formatHoursMinutes(durationMs: draft.end - draft.start))
                         .accessibilityElement(children: .combine)
                     if let problem = entry.validate(now: AppModel.currentMillis()).message { fieldProblem(problem) }
                 }
                 Text("Manual · local time").font(Typography.source).foregroundStyle(Palette.textSecondary)
                 noteField(Binding(get: { assistant.pendingSleep?.note ?? "" }, set: { assistant.pendingSleep?.note = $0 }), id: "assistant-sleep-note")
-                draftActions(save: "Save sleep", saveID: "assistant-sleep-save", disabled: entry.validate(now: AppModel.currentMillis()) != .valid) { assistant.saveSleep(app: app) }
+                draftActions(save: "Save sleep", saveID: "assistant-sleep-save", disabled: entry.validate(now: AppModel.currentMillis()) != .valid) {
+                    if entry.needsTimeCheck { checkingSleep = true } else { assistant.saveSleep(app: app) }
+                }
             }
             .transition(Motion.stateTransition(reduceMotion: reduceMotion))
         } else { closedDraft(card.state == .saved ? "Saved. See the receipt below." : "This draft is closed. Refresh to record sleep.") }
@@ -829,7 +919,9 @@ struct AssistantCardView: View {
     private func historyRow(_ row: AssistantCard.Record) -> some View {
         // A sample row's source is the section's badge.
         let source = row.isSample ? [] : [row.source]
-        let detail = ([snapshotText.weekdayDate(row.date)] + source + [row.editable ? "Edit" : "Read-only"]).joined(separator: " · ")
+        let zone = snapshotClock.timeZone.abbreviation(for: Date(timeIntervalSince1970: row.date / 1000)) ?? card.timeZone
+        let when = row.kind == "caffeine" ? snapshotText.fullDateTime(row.date) + " " + zone : snapshotText.weekdayDate(row.date)
+        let detail = ([when] + source + [row.editable ? "Edit" : "Read-only"]).joined(separator: " · ")
         return Button { edit(row) } label: {
             HStack(spacing: Metrics.sm) {
                 VStack(alignment: .leading, spacing: Metrics.xxs) {

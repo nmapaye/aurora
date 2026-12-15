@@ -94,7 +94,7 @@ public struct EnergySnapshot: Codable, Equatable, Sendable {
             observations: (caffeine + sleep).sorted { ($0.start, $0.id) < ($1.start, $1.id) },
             checkIns: state.energyCheckIns.filter { $0.recordedAt >= windowStart && $0.recordedAt <= now }
                 .sorted { ($0.recordedAt, $0.id) > ($1.recordedAt, $1.id) },
-            reactions: state.vigilanceSessions.filter { $0.completedAt >= windowStart && $0.completedAt <= now }
+            reactions: state.vigilanceSessions.filter { $0.validReactionCount > 0 && $0.completedAt >= windowStart && $0.completedAt <= now }
                 .sorted { ($0.completedAt, $0.id) > ($1.completedAt, $1.id) }
                 .map { EnergyReaction(id: $0.id, completedAt: $0.completedAt, score: $0.score, rating: $0.rating.rawValue, sample: RecordID.isSample($0.id), protocolVersion: $0.protocolVersion, displayLabel: $0.displayLabel) },
             outlook: EnergyOutlook.make(state: state, now: now, clock: clock),

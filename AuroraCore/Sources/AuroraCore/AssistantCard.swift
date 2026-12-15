@@ -50,6 +50,8 @@ public struct AssistantCard: Codable, Equatable, Sendable {
     public var series: [Series] = []
     public var records: [Record] = []
     public var commitments: [Commitment] = []
+    /// Only user-editable drink fields. Never restore model authorizations.
+    public var unfinishedDrink: CustomDoseDraft?
     public var recordID: String?
     public var recordKind: String?
     /// Energy evidence captured with the card. Optional so older saved
@@ -195,9 +197,9 @@ public enum AssistantCards {
                 let signal = Insights.reactionSignal(sessions: state.vigilanceSessions, now: now, clock: clock, text: text)
                 // Only tests from the latest test's version are plotted; a day
                 // whose test came from another version names it instead.
-                let plotted = state.vigilanceSessions.filter { $0.completedAt <= now }.max { $0.completedAt < $1.completedAt }?.protocolVersion
+                let plotted = state.vigilanceSessions.filter { $0.validReactionCount > 0 && $0.completedAt <= now }.max { $0.completedAt < $1.completedAt }?.protocolVersion
                 card.series.append(.init(metric: "Reaction", days: days, unit: "score", summary: signal.signal.accessibilityDescription, comparison: signal.signal.context, points: clock.dayStarts(endingAt: now, days: days).map { date in
-                    let latest = state.vigilanceSessions.filter { clock.dayKey($0.completedAt) == clock.dayKey(date) && $0.completedAt <= now }.max { $0.completedAt < $1.completedAt }
+                    let latest = state.vigilanceSessions.filter { $0.validReactionCount > 0 && clock.dayKey($0.completedAt) == clock.dayKey(date) && $0.completedAt <= now }.max { $0.completedAt < $1.completedAt }
                     let comparable = latest.map { $0.protocolVersion == plotted } ?? false
                     let detail = latest.map { [$0.protocolLabel, "\($0.score) · \($0.displayLabel)"].compactMap { $0 }.joined(separator: " · ") } ?? "No record"
                     return .init(date: date, value: comparable ? latest.map { Double($0.score) } : nil, detail: detail, sample: latest.map { RecordID.isSample($0.id) } ?? false)
@@ -213,7 +215,7 @@ public enum AssistantCards {
             } + state.sleeps.filter { $0.end <= now }.map {
                 .init(id: $0.id, kind: "sleep", title: $0.type == .nap ? "Nap" : "Sleep", date: $0.end, source: SleepModel.sourceLabel(id: $0.id), detail: "\(text.clockTime($0.start)) – \(text.clockTime($0.end)) · \(formatHoursMinutes(durationMs: $0.end - $0.start))", editable: RecordID.isManualSleep($0.id), revision: "\($0.start)|\($0.end)|\($0.type.rawValue)|\($0.note ?? "")")
             } + state.vigilanceSessions.filter { $0.completedAt <= now }.map {
-                .init(id: $0.id, kind: "reaction", title: "Reaction Test", date: $0.completedAt, source: RecordID.isSample($0.id) ? "Sample Data" : "Recorded", detail: [$0.protocolLabel, "\($0.score) · \($0.displayLabel)"].compactMap { $0 }.joined(separator: " · "), editable: false)
+                .init(id: $0.id, kind: "reaction", title: "Reaction Test", date: $0.completedAt, source: RecordID.isSample($0.id) ? "Sample Data" : "Recorded", detail: [$0.protocolLabel, $0.validReactionCount > 0 ? "\($0.score) · \($0.displayLabel)" : "No valid taps · unscored"].compactMap { $0 }.joined(separator: " · "), editable: false)
             }
             card.records.sort { $0.date > $1.date }
         case .exports:

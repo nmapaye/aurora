@@ -429,23 +429,11 @@ final class AuroraUITests: XCTestCase {
         add(capture)
     }
 
-    /// A typed drink goes through the on-device review (#79): nothing is
-    /// saved until Save; Save posts "Caffeine saved" with exact-entry Undo.
-    /// Every conversation path confirms ("Log It", the Log Drink shortcut,
-    /// typed entries); only the Log tab's Quick Add and manual sheet save at
-    /// once. `SavePolicy` defaults to confirm until the owner decides.
-    /// The simulator has no on-device model: the Debug echo stands in for its
-    /// extraction.
-    func testTypedDrinkReviewSavesWithUndo() {
-        app.terminate()
-        app.launchArguments = ["-AuroraUITestReset", "-AuroraUITestEchoDrinkEvidence"]
-        app.launch()
+    /// A complete typed entry saves directly. Only the matching entry is undone.
+    func testTypedDrinkSavesImmediatelyWithUndo() {
         finishSetup()
-        request("I had 80 mg tea now")
-        let save = app.buttons["assistant-dose-save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertFalse(app.buttons["assistant-undo"].exists, "Nothing is saved before Save")
-        tapWhenReady(save)
+        request("1 coffee")
+        XCTAssertFalse(app.buttons["assistant-dose-save"].exists)
         let undo = app.buttons["assistant-undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Caffeine saved"].exists)
@@ -467,8 +455,9 @@ final class AuroraUITests: XCTestCase {
         let amount = app.textFields["assistant-dose-amount"]
         XCTAssertTrue(amount.waitForExistence(timeout: 5))
         let save = app.buttons["assistant-dose-save"]
+        for _ in 0..<4 where !save.isHittable { app.swipeUp() }
         tapWhenReady(save)
-        XCTAssertTrue(app.staticTexts["assistant-error"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["assistant-amount-error"].waitForExistence(timeout: 5))
         enter("120", into: amount)
         let source = app.textFields["assistant-dose-source"]
         enter("Tea", into: source)
@@ -657,6 +646,10 @@ final class AuroraUITests: XCTestCase {
         for _ in 0..<4 where !save.isHittable { app.swipeUp() }
         XCTAssertTrue(save.isEnabled)
         save.tap()
+        let confirm = app.alerts.buttons["Save as entered"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Sleep saved"].exists)
+        confirm.tap()
         XCTAssertTrue(app.staticTexts["Sleep saved"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["assistant-undo"].exists)
     }
@@ -899,7 +892,7 @@ final class AuroraUITests: XCTestCase {
         app.launchArguments = ["-AuroraUITestReset", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         finishSetup()
-        // Tiles go icon-only rather than clip, keep their names, and stay
+        // Tiles retain visible labels and accessible names, and stay
         // inside one row above the composer.
         let row = app.descendants(matching: .any)["assistant-quick-actions"].firstMatch
         let caffeine = app.buttons["assistant-quick-Log caffeine"]
@@ -1207,33 +1200,21 @@ final class AuroraUITests: XCTestCase {
         XCTAssertNotEqual(input.value as? String, "cut")
     }
 
-    /// The newest answer's next steps lead the fixed row above the composer
-    /// and send their request; the everyday tiles fill the rest.
-    func testNextStepsLeadTheBottomRowAfterAnEnergyAnswer() {
+    func testEverydayTilesKeepTheirPositionsAfterAnEnergyAnswer() {
         finishSetup()
         let row = app.descendants(matching: .any)["assistant-quick-actions"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        let height = row.frame.height
+        let initial = row.buttons.allElementsBoundByIndex.map { ($0.identifier, $0.frame.midX) }
+        XCTAssertEqual(initial.count, 4)
         tapQuick("How is my energy?")
         XCTAssertTrue(cardTitle("energy").waitForExistence(timeout: 5))
-        let curve = row.buttons["assistant-follow-up-energyProjection"]
-        XCTAssertTrue(curve.waitForExistence(timeout: 5))
-        // Next steps replace tiles without changing the row's height.
-        XCTAssertEqual(row.frame.height, height, accuracy: 1)
-        XCTAssertTrue(row.buttons["assistant-follow-up-energyCheckIn"].exists)
-        XCTAssertTrue(row.buttons["assistant-quick-Morning briefing"].exists)
-        XCTAssertTrue(row.buttons["assistant-quick-Log caffeine"].exists)
-        XCTAssertFalse(row.buttons["assistant-quick-How is my energy?"].exists)
-        attachScreenshot("Next steps in the bottom row")
-        curve.tap()
-        XCTAssertTrue(app.staticTexts["Modeled alertness · 24 hours"].waitForExistence(timeout: 5))
-        // The curve's own next steps replace the energy answer's; never itself.
-        XCTAssertTrue(row.buttons["assistant-follow-up-energyCheckIn"].waitForExistence(timeout: 5))
-        XCTAssertFalse(row.buttons["assistant-follow-up-energyProjection"].exists)
-        XCTAssertEqual(row.buttons.count, 4)
+        XCTAssertTrue(app.buttons["assistant-follow-up-energyProjection"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["assistant-follow-up-energyCheckIn"].exists)
+        for (id, x) in initial {
+            XCTAssertEqual(row.buttons[id].frame.midX, x, accuracy: 1)
+        }
     }
 
-    /// The drink follow-up card from synthetic fixtures, for visual review.
     func testGalleryRepeatDrinkFixture() {
         app.terminate()
         app.launchArguments = ["-AuroraDesignGallery", "-AuroraGalleryExperience", "repeatDrink"]

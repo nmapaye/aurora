@@ -360,6 +360,11 @@ struct EnergyTimelineChart: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("timeline-caffeine-axis-unit")
             }
+            if mode == .alertness {
+                Text("Higher means more alert. Estimated from sleep, time of day and active caffeine.")
+                    .font(.footnote).foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             activeChart(highlight: index)
                 .frame(height: wide ? 240 : (isAccessibilityText ? 240 : 192))
                 .environment(\.timeZone, timeZone)

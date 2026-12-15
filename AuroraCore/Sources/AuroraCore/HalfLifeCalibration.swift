@@ -85,7 +85,7 @@ public enum HalfLifeCalibration {
             let mapped = Double(9 - checkIn.rating) / 8.0 * 100.0
             candidates.append((checkIn.recordedAt, mapped, true))
         }
-        for session in state.vigilanceSessions {
+        for session in state.vigilanceSessions where session.validReactionCount > 0 {
             guard !RecordID.isSample(session.id),
                   session.protocolVersion == 2,
                   (0...100).contains(session.score),

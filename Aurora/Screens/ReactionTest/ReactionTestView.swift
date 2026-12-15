@@ -19,7 +19,9 @@ struct ReactionTestView: View {
 
     @State private var run = ReactionRun()
     @State private var saved: VigilanceSession?
+    @AppStorage(AssistantModel.reactionInProgressKey) private var inProgress = false
     @State private var interrupted = false
+    @State private var saveProblem: String?
     @State private var confirmingEnd = false
 
     private var running: Bool { run.state.phase == .running }
@@ -42,6 +44,7 @@ struct ReactionTestView: View {
             Text("This run won’t be saved.")
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .active, interrupted { inProgress = false }
             guard phase != .active, running else { return }
             confirmingEnd = false
             run.discard()
@@ -125,7 +128,7 @@ struct ReactionTestView: View {
 
     private var notSaved: some View {
         VStack(spacing: Metrics.md) {
-            Text("No timed reactions were recorded, so this run wasn’t saved.")
+            Text(saveProblem ?? "No valid taps. This test wasn’t saved or scored. Wait for the cue, then tap once.")
                 .foregroundStyle(Palette.textPrimary)
                 .multilineTextAlignment(.center)
             Button("Run Again") { start() }.buttonStyle(.auroraPrimary)
@@ -135,6 +138,8 @@ struct ReactionTestView: View {
     // MARK: Run
 
     private func start() {
+        saveProblem = nil
+        inProgress = true
         interrupted = false
         saved = nil
         run.start()
@@ -147,6 +152,7 @@ struct ReactionTestView: View {
     }
 
     private func end() {
+        inProgress = false
         run.discard()
         dismiss()
     }
@@ -162,9 +168,11 @@ struct ReactionTestView: View {
             deviceModel: ReactionRun.deviceModel,
             input: run.input
         )
-        let hasTimedResponse = Vigilance.hasTimedResponse(final)
+        inProgress = false
+        let hasTimedResponse = Vigilance.hasTimedResponse(final) && session.validReactionCount > 0
         model.saveReactionTest(session, hasTimedResponse: hasTimedResponse)
-        if hasTimedResponse, model.mutationFailure == nil {
+        if hasTimedResponse { saveProblem = model.mutationFailure }
+        if hasTimedResponse, saveProblem == nil {
             saved = session
             Haptics.success()
         }

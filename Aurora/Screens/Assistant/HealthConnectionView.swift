@@ -9,6 +9,7 @@ struct HealthConnectionView: View {
     @State private var working: HealthChoice?
     @State private var messages: [HealthChoice: String] = [:]
     @State private var refreshing = false
+    @State private var delayed = false
     @State private var retrying = false
     @State private var infoShown: Set<HealthChoice> = []
 
@@ -22,9 +23,11 @@ struct HealthConnectionView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Metrics.lg) {
                     // The bar already says Apple Health; no second heading.
-                    Text("Choose each permission separately.")
+                    Text("These switches show what Aurora requests. Apple keeps read permissions private, so an empty result can mean no records or no access.")
                         .accessibilityIdentifier("assistant-health-disclosure")
                     choices(state.healthChoices)
+                    Text("Check access in Settings → Privacy & Security → Health → Aurora. After changing access, tap Refresh from Health.")
+                        .font(.footnote).foregroundStyle(Palette.textSecondary)
                     Card {
                         SectionLabel(text: "Status")
                         Text(status.state).font(Typography.cardTitle)
@@ -57,7 +60,7 @@ struct HealthConnectionView: View {
                             }
                         }
                         .buttonStyle(.auroraSecondary)
-                        .disabled(refreshing || state.healthChoices.observedKinds.isEmpty || !app.healthAvailable)
+                        .disabled(working != nil || refreshing || state.healthChoices.observedKinds.isEmpty || !app.healthAvailable)
                         .accessibilityIdentifier("assistant-health-connect")
                     }
                     if let outbox = state.healthLedger.outboxSummary {
@@ -117,6 +120,17 @@ struct HealthConnectionView: View {
     private func choiceRow(_ choice: HealthChoice, on: Bool) -> some View {
         VStack(alignment: .leading, spacing: Metrics.xs) {
             choiceToggle(choice, on: on)
+            if working == choice {
+                Text(delayed
+                    ? "Still waiting for Apple Health. If no prompt appears, tap Done and open Health to finish setup. You can log manually in the meantime."
+                    : "Waiting for Apple Health. Complete any permission prompt that appears.")
+                    .font(.footnote)
+                    .accessibilityIdentifier("assistant-health-wait")
+                    .task {
+                        try? await Task.sleep(for: .seconds(10))
+                        if !Task.isCancelled { delayed = true }
+                    }
+            }
             if on {
                 HStack(alignment: .center, spacing: Metrics.xs) {
                     Text(choice.requestedNote).font(.footnote).foregroundStyle(Palette.textSecondary)
@@ -165,8 +179,10 @@ struct HealthConnectionView: View {
     }
 
     private func set(_ choice: HealthChoice, _ enabled: Bool) {
+        guard working == nil else { return }
+        delayed = false
+        working = choice
         Task {
-            working = choice
             messages[choice] = nil
             let result = await app.setHealthChoice(choice, enabled: enabled)
             messages[choice] = result.message

@@ -73,92 +73,115 @@ struct AssistantView: View {
     /// From the erase's start until the welcome is back; takes no touches.
     @State private var clearing = false
     @State private var showBedtimeDetails = false
+    @State private var previousMessageCount = 0
 
     var body: some View {
         @Bindable var assistant = assistant
         @Bindable var router = router
         NavigationStack {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        top(proxy)
-                        messageList(proxy)
-                        statusAndFailure
-                        Color.clear.frame(height: 1).id("bottom")
-                            .trackingVisibility(onScreen) { visible in
-                                visibility.end = visible; visibility.endOnScreen = visible
-                                if visible { visibility.follow.stopFollowing() }
-                                if visible && heldMessage != nil { heldMessage = nil }
+            VStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 22) {
+                            top(proxy)
+                            messageList(proxy)
+                            followUpActions
+                            statusAndFailure
+                            Color.clear.frame(height: 1).id("bottom")
+                                .trackingVisibility(onScreen) { visible in
+                                    visibility.end = visible; visibility.endOnScreen = visible
+                                    if visible { visibility.follow.stopFollowing() }
+                                    if visible && heldMessage != nil { heldMessage = nil }
+                                }
+                                .onDisappear { visibility.end = false; visibility.endOnScreen = false }
+                            // QA showed the conversation could not scroll a card's
+                            // Save above the composer while the number pad was up:
+                            // its extent stopped short by about the keyboard. While
+                            // a card field is edited, extend the end by the keyboard
+                            // overlap so Save can always be scrolled into view.
+                            // Gate on the held slack, not the live overlap: on
+                            // iPad the overlap can read 0 for a frame while the
+                            // keyboard collapses, and dropping the spacer then
+                            // clamped the scroll offset and moved Save from
+                            // under the first tap (#71).
+                            if editingCard && editingSlack > 0 {
+                                Color.clear.frame(height: editingSlack).accessibilityHidden(true)
                             }
-                            .onDisappear { visibility.end = false; visibility.endOnScreen = false }
-                        // QA showed the conversation could not scroll a card's
-                        // Save above the composer while the number pad was up:
-                        // its extent stopped short by about the keyboard. While
-                        // a card field is edited, extend the end by the keyboard
-                        // overlap so Save can always be scrolled into view.
-                        // Gate on the held slack, not the live overlap: on
-                        // iPad the overlap can read 0 for a frame while the
-                        // keyboard collapses, and dropping the spacer then
-                        // clamped the scroll offset and moved Save from
-                        // under the first tap (#71).
-                        if editingCard && editingSlack > 0 {
-                            Color.clear.frame(height: editingSlack).accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: Metrics.contentMaxWidth).frame(maxWidth: .infinity)
+                        .padding(Metrics.lg)
+                    }
+                    // Exactly the window's width. Unpinned, the conversation laid
+                    // out 1/3 pt wider than a 402 pt iPhone, the composer inset
+                    // took that width too, and without the old opaque bar behind
+                    // it (#87's glass) the field sat 1/3 pt off the cards' column
+                    // (testComposerSharesTheCardColumn).
+                    .containerRelativeFrame(.horizontal)
+                    // Opens at the latest message, including right after the
+                    // launch welcome; a new conversation opens on its welcome card,
+                    // read from the top. Scrolled once rather than with
+                    // defaultScrollAnchor(.bottom): on iOS 26.5 that anchor, with
+                    // the lazy stack's estimated heights, kept the conversation
+                    // re-laying out so the main thread never went idle.
+                    .onAppear { if !ConversationReveal.opensAtWelcome(assistant.conversation.messages) { proxy.scrollTo("bottom", anchor: .bottom) } }
+                    .onDisappear { visibility.revealTask?.cancel() }
+                    .coordinateSpace(.named(Self.viewport))
+                    .trackingConversationEnd(visibility, layoutChanged: { old, new in
+                        guard !visibility.userScrolling,
+                              case .start(let id) = visibility.follow.afterLayoutChanged(
+                                from: old, to: new, latestMessage: assistant.conversation.messages.last?.id,
+                                holding: heldMessage != nil)
+                        else { return }
+                        reveal(proxy, id, anchor: .top)
+                    }, conversationEndChanged)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if viewportHeight != $0 { viewportHeight = $0 } }
+                    .scrollDismissesKeyboard(.interactively)
+                    .onChange(of: keyboardOverlap) { _, new in if editingCard && new > heldOverlap { heldOverlap = new } }
+                    .onChange(of: editingCard) { _, editing in heldOverlap = editing ? max(heldOverlap, keyboardOverlap) : 0 }
+                    .overlay { ConversationErase(progress: erased, reduceMotion: reduceMotion) }
+                    .overlay(alignment: .bottom) { newMessageBelow(proxy) }
+                    .animation(Motion.content(reduceMotion: reduceMotion), value: showsNewBelow)
+                    // A taller bottom area would otherwise cover what the person
+                    // was reading: the end, only when it really is on screen, or
+                    // the start of the reply just revealed.
+                    .onChange(of: composerHeight) { old, new in
+                        switch visibility.follow.afterBottomAreaGrew(from: old, to: new, atEnd: visibility.endOnScreen, holding: heldMessage != nil) {
+                        case .start(let id): reveal(proxy, id, anchor: .top)
+                        case .end: reveal(proxy, "bottom", anchor: .bottom)
+                        case .none, .hold, .top: break
                         }
                     }
-                    .frame(maxWidth: Metrics.contentMaxWidth).frame(maxWidth: .infinity)
-                    .padding(Metrics.lg)
-                }
-                // Exactly the window's width. Unpinned, the conversation laid
-                // out 1/3 pt wider than a 402 pt iPhone, the composer inset
-                // took that width too, and without the old opaque bar behind
-                // it (#87's glass) the field sat 1/3 pt off the cards' column
-                // (testComposerSharesTheCardColumn).
-                .containerRelativeFrame(.horizontal)
-                // Opens at the latest message, including right after the
-                // launch welcome; a new conversation opens on its welcome card,
-                // read from the top. Scrolled once rather than with
-                // defaultScrollAnchor(.bottom): on iOS 26.5 that anchor, with
-                // the lazy stack's estimated heights, kept the conversation
-                // re-laying out so the main thread never went idle.
-                .onAppear { if !ConversationReveal.opensAtWelcome(assistant.conversation.messages) { proxy.scrollTo("bottom", anchor: .bottom) } }
-                .onDisappear { visibility.revealTask?.cancel() }
-                .coordinateSpace(.named(Self.viewport))
-                .trackingConversationEnd(visibility, layoutChanged: { old, new in
-                    guard !visibility.userScrolling,
-                          case .start(let id) = visibility.follow.afterLayoutChanged(
-                            from: old, to: new, latestMessage: assistant.conversation.messages.last?.id,
-                            holding: heldMessage != nil)
-                    else { return }
-                    reveal(proxy, id, anchor: .top)
-                }, conversationEndChanged)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if viewportHeight != $0 { viewportHeight = $0 } }
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: keyboardOverlap) { _, new in if editingCard && new > heldOverlap { heldOverlap = new } }
-                .onChange(of: editingCard) { _, editing in heldOverlap = editing ? max(heldOverlap, keyboardOverlap) : 0 }
-                .overlay { ConversationErase(progress: erased, reduceMotion: reduceMotion) }
-                .overlay(alignment: .bottom) { newMessageBelow(proxy) }
-                .animation(Motion.content(reduceMotion: reduceMotion), value: showsNewBelow)
-                // A taller bottom area would otherwise cover what the person
-                // was reading: the end, only when it really is on screen, or
-                // the start of the reply just revealed.
-                .onChange(of: composerHeight) { old, new in
-                    switch visibility.follow.afterBottomAreaGrew(from: old, to: new, atEnd: visibility.endOnScreen, holding: heldMessage != nil) {
-                    case .start(let id): reveal(proxy, id, anchor: .top)
-                    case .end: reveal(proxy, "bottom", anchor: .bottom)
-                    case .none, .hold, .top: break
+                    // Dismissing the keyboard can shift a revealed title under
+                    // the bar without changing the composer's measured height.
+                    // Wait for UIKit's completion rather than guessing a delay.
+                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                        guard !visibility.userScrolling,
+                              case .start(let id) = visibility.follow.afterKeyboardDismissed(
+                                latestMessage: assistant.conversation.messages.last?.id, holding: heldMessage != nil)
+                        else { return }
+                        reveal(proxy, id, anchor: .top)
+                    }
+                    .onChange(of: assistant.conversation.messages.last?.id) { _, _ in
+                        let count = assistant.conversation.messages.count
+                        let prior = previousMessageCount
+                        previousMessageCount = count
+                        // Completing an editor replaces it with a receipt, often
+                        // leaving the same number of messages.
+                        if prior == count, let last = assistant.conversation.messages.last, last.card?.kind == .receipt {
+                            heldMessage = nil
+                            reveal(proxy, last.id, anchor: .top)
+                            repliesArrived(assistant.conversation.messages.suffix(1), announce: true)
+                        } else {
+                            messagesChanged(from: prior, proxy)
+                        }
+                    }
+                    .onAppear { previousMessageCount = assistant.conversation.messages.count }
+                    .onChange(of: assistant.pendingMessageID) { _, id in
+                        guard let id, assistant.conversation.messages.contains(where: { $0.id == id && $0.card?.unfinishedDrink != nil }) else { return }
+                        reveal(proxy, id, anchor: .top)
                     }
                 }
-                // Dismissing the keyboard can shift a revealed title under
-                // the bar without changing the composer's measured height.
-                // Wait for UIKit's completion rather than guessing a delay.
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
-                    guard !visibility.userScrolling,
-                          case .start(let id) = visibility.follow.afterKeyboardDismissed(
-                            latestMessage: assistant.conversation.messages.last?.id, holding: heldMessage != nil)
-                    else { return }
-                    reveal(proxy, id, anchor: .top)
-                }
-                .onChange(of: assistant.conversation.messages.count) { old, _ in messagesChanged(from: old, proxy) }
+                composer
             }
             .background(Palette.screen)
             // A solid bar: on iOS 26 the default only fades, and scrolled
@@ -196,7 +219,6 @@ struct AssistantView: View {
                         .accessibilityLabel("Aurora Settings").accessibilityIdentifier("assistant-settings")
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { composer }
             // Inside the NavigationStack: placed over it, the glow's full-window
             // host took every accessibility hit on iPadOS 26, so nothing under
             // it was reachable by VoiceOver or UI tests.
@@ -363,6 +385,24 @@ struct AssistantView: View {
         Task { @MainActor in proxy.scrollTo(top, anchor: .top) }
     }
 
+    /// All contextual actions live together at the end of the scrollable
+    /// conversation. Earlier rows keep their height and the shortcuts stay put.
+    @ViewBuilder private var followUpActions: some View {
+        if let card = assistant.conversation.messages.last?.card,
+           assistant.pendingMessageID == nil, !assistant.processing {
+            let actions = FollowUps.after(card, now: card.capturedAt, clock: app.clock)
+            if !actions.isEmpty {
+                VStack(spacing: Metrics.xs) {
+                    ForEach(actions) { action in
+                        Button(action.title) { assistant.send(action.phrase, app: app) }
+                            .buttonStyle(.auroraSecondary)
+                            .accessibilityIdentifier("assistant-follow-up-\(action.intent.rawValue)")
+                    }
+                }
+            }
+        }
+    }
+
     /// The rendered messages, with the control for any the cap left out.
     /// One member, so the body stays quick to type-check.
     private func messageList(_ proxy: ScrollViewProxy) -> some View {
@@ -401,7 +441,7 @@ struct AssistantView: View {
         if !assistant.conversation.messages.hasUserMessages(atLeast: 1) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("A little clarity for your day.").font(.title2.weight(.medium))
-                Text(assistant.intelligenceName).font(.caption).foregroundStyle(Palette.textSecondary)
+                Text("Type a drink to log it, or ask a question.").font(.caption).foregroundStyle(Palette.textSecondary)
                 if app.state.demoMode { SampleDataBadge() }
             }.padding(.vertical, 6)
             // A new conversation opens here, with its welcome card below.
@@ -558,9 +598,7 @@ struct AssistantView: View {
     }
 
     /// One message. Its own member so the conversation's body stays quick to
-    /// type-check (Xcode 26.6 in CI). Next steps are in the bottom row, never
-    /// here: a row changing height off screen as a reply arrived kept the
-    /// lazy conversation laying out forever.
+    /// type-check (Xcode 26.6 in CI). Next steps sit after the message list.
     private func conversationRow(_ row: ConversationRow) -> some View {
         let message = row.message
         return messageView(message, startsGroup: row.startsGroup)
@@ -881,17 +919,21 @@ private struct ConversationObservers: ViewModifier {
     func body(content: Content) -> some View {
         content
             // Becoming active refreshes through AppModel's shared scheduler.
-            // An open draft's values reach its card here, not per edit, so a
-            // relaunch's expired card shows what was last entered.
             .onChange(of: phase) { _, value in
                 if value != .active { dictation.stop(); assistant.releaseWarmResources(); assistant.clearCardFocus(); assistant.captureDraft(app: app) }
             }
             .onChange(of: app.state.vigilanceSessions) { old, new in
                 if assistant.historySheet == .reactionTest, new.contains(where: { record in !RecordID.isSample(record.id) && !old.contains(where: { $0.id == record.id }) }) { assistant.reactionCompleted(app: app) }
             }
-            .onChange(of: app.state.sleeps) { old, _ in assistant.sleepChanged(app: app, before: old) }
+            .onChange(of: app.state.sleeps) { old, _ in
+                assistant.sleepChanged(app: app, before: old)
+                assistant.reconcileReceipts(app: app)
+            }
             // A drink logged today can answer a follow-up still ahead.
-            .onChange(of: app.state.doses) { _, _ in Task { await assistant.syncRepeatDrinkNotifications(app: app) } }
+            .onChange(of: app.state.doses) { _, _ in
+                assistant.reconcileReceipts(app: app)
+                Task { await assistant.syncRepeatDrinkNotifications(app: app) }
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
                 keyboardOverlap = AssistantView.keyboardOverlap(note)
             }
@@ -953,14 +995,6 @@ private struct ConversationComposer: View {
             }
         }
         .padding(.vertical, Metrics.xs)
-        // iOS 26: no opaque slab behind the bar. A solid Palette.screen
-        // rectangle here, under iOS 26's automatic soft scroll-edge effect,
-        // cut cards and tiles off in a hard band above the composer while
-        // the blurred edge showed a different tone above it. The tiles and
-        // field are Liquid Glass instead, and the conversation scrolls on
-        // underneath one continuous screen background. Earlier systems keep
-        // the solid bar, where the material let the next message's pill show
-        // through as a sliver above the quick actions.
         .modifier(ComposerBackdrop())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { composerWidth = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
@@ -978,7 +1012,7 @@ private struct ConversationComposer: View {
 
     private var field: some View {
         HStack(alignment: .bottom, spacing: Metrics.sm) {
-            TextField("", text: $input, axis: .vertical)
+            TextField("Log a drink or ask", text: $input, axis: .vertical)
                 .lineLimit(1...5).focused(focused).accessibilityLabel("Message Aurora").accessibilityIdentifier("assistant-composer")
                 .submitLabel(.send).onSubmit { send() }
                 .frame(minHeight: Metrics.minimumTouchTarget)
@@ -1024,10 +1058,7 @@ private struct ConversationComposer: View {
         }
     }
 
-    /// Four equal tiles that fit without scrolling: the newest answer's next
-    /// steps, then everyday actions. Everything else is in Settings, the
-    /// history button, or a request. The first tile starts in line with the
-    /// cards and composer.
+    /// Keep the four shortcuts in muscle-memory order between entries.
     private func quickActions(_ typed: [Capability]) -> some View {
         // Always one row of one height: wrapping or growing at large text
         // would grow the fixed bottom area and squeeze the conversation, and
@@ -1037,10 +1068,10 @@ private struct ConversationComposer: View {
         // wording; the tiles stay laid out underneath, hidden, to hold the
         // height.
         let columns = Array(repeating: GridItem(.flexible(), spacing: Metrics.xs), count: 4)
-        let tiles = Capabilities.bottomRow(after: nextStepCard, clock: app.clock)
+        let tiles = Capabilities.tiles.compactMap(Capabilities.capability)
         return LazyVGrid(columns: columns, spacing: Metrics.xs) {
             ForEach(tiles) { tile in
-                if typed.isEmpty { rowTile(tile.capability, isNextStep: tile.isNextStep) } else { tileLabel(tile.capability).hidden() }
+                if typed.isEmpty { rowTile(tile) } else { tileLabel(tile).hidden() }
             }
         }
         .overlay {
@@ -1068,42 +1099,24 @@ private struct ConversationComposer: View {
         .largeContent(capability.title, symbol: capability.symbol)
         .accessibilityIdentifier("assistant-suggest-\(capability.intent.rawValue)")
     }
-    /// The newest answer's card while its next steps can be offered: nothing
-    /// in progress and no card field being edited. Derived, never saved.
-    private var nextStepCard: AssistantCard? {
-        guard let last = assistant.conversation.messages.last, !last.isUser, let card = last.card,
-              !assistant.processing, assistant.pendingMessageID == nil, !assistant.editingCardField else { return nil }
-        return card
-    }
-    /// Every tile is the same height whatever its symbol: the icon sits over
-    /// one reserved line of body text, then one line of label that may
-    /// shrink a little and then truncates, never spilling past the tile. At
-    /// accessibility sizes the label doesn't fit at all, so tiles show only
-    /// their icon; the label stays the accessibility label and the large
-    /// content viewer shows it on a long press.
     private func tileLabel(_ capability: Capability) -> some View {
         VStack(spacing: Metrics.xxs) {
-            Text(verbatim: " ").font(.body.weight(.semibold)).hidden()
-                .overlay { Image(systemName: capability.symbol).font(.body.weight(.semibold)).foregroundStyle(Palette.tint) }
-            if !typeSize.isAccessibilitySize {
-                Text(capability.shortTitle).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
-            }
+            Image(systemName: capability.symbol).font(.body.weight(.semibold)).foregroundStyle(Palette.tint)
+            Text(capability.shortTitle).font(.caption.weight(.semibold))
+                .lineLimit(1).minimumScaleFactor(0.75)
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, Metrics.xxs)
         .frame(maxWidth: .infinity, minHeight: 56)
     }
-    /// One tile in the bottom row. Next steps and everyday tiles share one
-    /// label colour; next steps come first, and VoiceOver hears that they
-    /// follow the latest answer. They show only while nothing is in
-    /// progress, so they are never disabled.
-    private func rowTile(_ capability: Capability, isNextStep: Bool) -> some View {
+
+    private func rowTile(_ capability: Capability) -> some View {
         Button { assistant.send(capability.phrase, app: app) } label: { tileLabel(capability) }
         .buttonStyle(TileActionStyle())
         .disabled(assistant.processing)
         .accessibilityLabel(capability.title)
-        .accessibilityHint(isNextStep ? "Next step after the latest answer." : "")
         .largeContent(capability.title, symbol: capability.symbol)
-        .accessibilityIdentifier(isNextStep ? "assistant-follow-up-\(capability.intent.rawValue)" : "assistant-quick-\(capability.phrase)")
+        .accessibilityIdentifier("assistant-quick-\(capability.phrase)")
     }
     /// Reads the field's value as Send is tapped; nothing is debounced.
     private func send() {

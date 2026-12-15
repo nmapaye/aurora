@@ -267,7 +267,7 @@ final class AppModel {
         }
         let note = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
         let session = SleepSession(
-            id: RecordID.newManualSleepID(now: now), start: draft.start, end: draft.end, type: .sleep,
+            id: RecordID.newManualSleepID(now: now), start: draft.start, end: draft.end, type: draft.type,
             note: note.isEmpty ? nil : note
         )
         update { $0.addSleep(session) }
@@ -276,7 +276,7 @@ final class AppModel {
 
     func correctManualSleep(id: String, with draft: ManualSleep.Draft) {
         let note = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
-        update { $0.updateManualSleep(id: id, start: draft.start, end: draft.end, note: .some(note.isEmpty ? nil : note)) }
+        update { $0.updateManualSleep(id: id, start: draft.start, end: draft.end, note: .some(note.isEmpty ? nil : note), type: draft.type) }
         Task { await syncWakeReminders() }
     }
 
@@ -589,6 +589,7 @@ final class AppModel {
         cancelHealthWork()
         reminders.cancelForErase()
         phase = .loading
+        UserDefaults.standard.removeObject(forKey: AssistantModel.reactionInProgressKey)
         assistant.resetAfterErase()
         state = AppState(); lastQuickAddAt = nil; pendingLink = nil
         reminderStatus = .off; wakeReminderStatus = .off; legacyImportFailed = false
@@ -606,7 +607,7 @@ final class AppModel {
     // MARK: Reaction Test
 
     func saveReactionTest(_ session: VigilanceSession, hasTimedResponse: Bool? = nil) {
-        guard hasTimedResponse ?? (session.validReactionCount > 0) else { return }
+        guard session.validReactionCount > 0, hasTimedResponse != false else { return }
         update { $0.addVigilanceSession(session) }
     }
 
