@@ -67,6 +67,8 @@ public struct EnergySnapshot: Codable, Equatable, Sendable {
     public var reactions: [EnergyReaction]
     /// What the curve means for the day. Nil in snapshots from older builds.
     public var outlook: EnergyOutlook?
+    /// Extended caffeine timeline and bedtime estimate. Present on the 24-hour card only.
+    public var caffeineTimeline: CaffeineTimeline? = nil
 
     public static func capture(state: AppState, now: Millis, clock: LocalClock, includeProjection: Bool) -> EnergySnapshot {
         let inputs = EstimateInputs(prefs: state.prefs, clock: clock)
@@ -76,6 +78,7 @@ public struct EnergySnapshot: Codable, Equatable, Sendable {
         // is only given these records.
         let estimate = EnergyEstimate.capture(at: now, doses: known.doses, sleeps: known.sleeps, inputs: inputs)
         let projection = includeProjection ? EnergyProjection.build(now: now, doses: state.doses, sleeps: state.sleeps, inputs: inputs) : nil
+        let caffeineTimeline = includeProjection ? CaffeineTimeline.build(state: state, now: now, clock: clock) : nil
         let windowStart = projection?.points.first?.t ?? now - dayMs
         let caffeine = known.doses.filter { $0.timestamp >= windowStart }.map {
             EnergyObservation(id: $0.id, kind: .caffeine, source: .of(doseID: $0.id), start: $0.timestamp, end: $0.timestamp, mg: $0.mg)
@@ -94,7 +97,8 @@ public struct EnergySnapshot: Codable, Equatable, Sendable {
             reactions: state.vigilanceSessions.filter { $0.completedAt >= windowStart && $0.completedAt <= now }
                 .sorted { ($0.completedAt, $0.id) > ($1.completedAt, $1.id) }
                 .map { EnergyReaction(id: $0.id, completedAt: $0.completedAt, score: $0.score, rating: $0.rating.rawValue, sample: RecordID.isSample($0.id), protocolVersion: $0.protocolVersion, displayLabel: $0.displayLabel) },
-            outlook: EnergyOutlook.make(state: state, now: now, clock: clock)
+            outlook: EnergyOutlook.make(state: state, now: now, clock: clock),
+            caffeineTimeline: caffeineTimeline
         )
     }
 

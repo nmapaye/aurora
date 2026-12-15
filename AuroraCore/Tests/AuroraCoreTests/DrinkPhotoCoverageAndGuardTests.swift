@@ -76,12 +76,17 @@ import Testing
     /// range), Ghost Energy (no value for the can), Dr Pepper (41 and 43 mg) and
     /// 5-hour Energy (200 and 230 mg on Regular Strength pages) show Not in
     /// Database, and matcha is manual entry only.
-    static let manufacturerRecords: [(brand: String, id: String, mg: Int, mL: Double, serving: String, url: String)] = [
-        ("Celsius", "mfr:celsius", 200, 355, "1 can (12 fl oz)", "https://www.celsius.com/essential-facts/"),
-        ("Bang", "mfr:bang", 300, 473, "1 can (16 fl oz)", "https://www.bangenergy.com/en-us/products/purple-haze/"),
-        ("Prime", "mfr:prime", 200, 355, "1 can (12 fl oz)", "https://drinkprime-plmmtsmqhvn.gorgias.help/en-US/does-prime-energy-contain-caffeine-565506"),
-        ("Alani Nu", "mfr:alani-nu", 200, 355, "1 can (12 fl oz)", "https://www.alaninu.com/products/energy-drink-cherry-twist"),
-        ("C4", "mfr:c4-performance-energy", 200, 473, "1 can (16 fl oz)", "https://cellucor.com/products/c4-original-carbonated"),
+    static let manufacturerRecords: [(brand: String, id: String, mg: Int, mL: Double, serving: String, url: String, retrieved: String)] = [
+        ("Celsius", "mfr:celsius", 200, 355, "1 can (12 fl oz)", "https://www.celsius.com/essential-facts/", "2026-11-10"),
+        ("Bang", "mfr:bang", 300, 473, "1 can (16 fl oz)", "https://www.bangenergy.com/en-us/products/purple-haze/", "2026-11-10"),
+        ("Prime", "mfr:prime", 200, 355, "1 can (12 fl oz)", "https://drinkprime-plmmtsmqhvn.gorgias.help/en-US/does-prime-energy-contain-caffeine-565506", "2026-11-10"),
+        ("Alani Nu", "mfr:alani-nu", 200, 355, "1 can (12 fl oz)", "https://www.alaninu.com/products/energy-drink-cherry-twist", "2026-11-10"),
+        ("C4", "mfr:c4-performance-energy", 200, 473, "1 can (16 fl oz)", "https://cellucor.com/products/c4-original-carbonated", "2026-11-10"),
+        ("Red Bull", "mfr:red-bull-us-8.4oz", 80, 250, "1 can (8.4 fl oz)", "https://www.redbull.com/us-en/energydrink/questions/how-much-caffeine-is-in-a-can-of-red-bull-energy-drink", "2026-12-07"),
+        ("Red Bull", "mfr:red-bull-us-12oz", 114, 355, "1 can (12 fl oz)", "https://www.redbull.com/us-en/energydrink/questions/how-much-caffeine-is-in-a-can-of-red-bull-energy-drink", "2026-12-07"),
+        ("Red Bull", "mfr:red-bull-us-16oz", 151, 473, "1 can (16 fl oz)", "https://www.redbull.com/us-en/energydrink/questions/how-much-caffeine-is-in-a-can-of-red-bull-energy-drink", "2026-12-07"),
+        ("Coca-Cola", "mfr:coca-cola-us-12oz", 34, 355, "1 can (12 fl oz)", "https://www.coca-cola.com/us/en/about-us/faq/what-is-caffeine", "2026-12-07"),
+        ("Diet Coke", "mfr:diet-coke-us-12oz", 46, 355, "1 can (12 fl oz)", "https://www.coca-cola.com/us/en/about-us/faq/what-is-caffeine", "2026-12-07"),
     ]
 
     @Test func namedBrandsComeFromTheirMaker() throws {
@@ -91,13 +96,13 @@ import Testing
             let entry = try #require(db.entry(id: item.id), "\(item.brand) missing")
             #expect(entry.displayName.localizedCaseInsensitiveContains(item.brand))
             #expect(entry.source == "manufacturer" && entry.basis == "mL" && entry.fdcId == nil)
-            #expect(entry.url == item.url && entry.retrieved == "2026-11-10")
+            #expect(entry.url == item.url && entry.retrieved == item.retrieved)
             #expect(entry.servings.count == 1, "\(item.brand)")
             #expect(entry.servings[0].mg == item.mg && entry.servings[0].amount == item.mL && entry.servings[0].label == item.serving, "\(item.brand)")
             // The (i) credit names the maker's page and links only to it.
             let credit = try #require(db.credit(for: entry))
             #expect(credit.title == "Caffeine Source" && credit.links == [.init(title: "View Source Page", url: item.url)])
-            #expect(credit.lines == ["The caffeine amount for this drink is from its maker’s own website or label.", "Retrieved Nov 10, 2026."])
+            #expect(credit.lines == ["The caffeine amount for this drink is from its maker’s own website or label.", "Retrieved \(CaffeineDatabase.displayDate(item.retrieved))."])
         }
         #expect(db.entries.filter { $0.source == "manufacturer" }.count == Self.manufacturerRecords.count)
         // Generic USDA stand-ins are still there, shown only if picked.

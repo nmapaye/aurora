@@ -26,12 +26,27 @@ public struct EnergyProjection: Codable, Equatable, Sendable {
         public var t: Millis
         public var kind: PointKind
         public var modeledScore: Int?
+        public var continuousScore: Double?
         public var includesSample: Bool
 
-        public init(t: Millis, kind: PointKind, modeledScore: Int?, includesSample: Bool) {
+        /// Continuous score for smooth plotting, falling back to integer
+        /// `modeledScore` only for older snapshots that predate `continuousScore`.
+        /// Always `nil` when alertness is unavailable (never 0).
+        public var plotScore: Double? {
+            continuousScore ?? modeledScore.map(Double.init)
+        }
+
+        public init(
+            t: Millis,
+            kind: PointKind,
+            modeledScore: Int?,
+            continuousScore: Double? = nil,
+            includesSample: Bool
+        ) {
             self.t = t
             self.kind = kind
             self.modeledScore = modeledScore
+            self.continuousScore = continuousScore
             self.includesSample = includesSample
         }
     }
@@ -67,7 +82,13 @@ public struct EnergyProjection: Codable, Equatable, Sendable {
         let points = times.map { t -> Point in
             let estimate = EnergyEstimate.capture(at: t, doses: known.doses, sleeps: known.sleeps, inputs: inputs)
             let kind: PointKind = t < now ? .modeledPast : (t == now ? .current : .projected)
-            return Point(t: t, kind: kind, modeledScore: estimate.modeledScore, includesSample: estimate.includesSample)
+            return Point(
+                t: t,
+                kind: kind,
+                modeledScore: estimate.modeledScore,
+                continuousScore: estimate.unroundedScore,
+                includesSample: estimate.includesSample
+            )
         }
         return EnergyProjection(
             version: currentVersion,

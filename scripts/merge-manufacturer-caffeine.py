@@ -18,7 +18,7 @@ DB = ROOT / "AuroraCore/Sources/AuroraCore/Resources/caffeine-db.json"
 SOURCE = {
     "id": "manufacturer",
     "name": "Manufacturer",
-    "release": "2026-11-10",
+    "release": "2026-12-07",
     "license": "Caffeine amounts as published by each drink's maker on its own website or label",
     "url": "",
     "citation": "Each record names the maker's page it was copied from and the date it was read; see docs/caffeine-brands-provenance.json.",
@@ -43,6 +43,10 @@ def main() -> None:
         entry = {"id": r["id"], "source": SOURCE["id"], "name": r["name"]}
         if r.get("brand"):
             entry["brand"] = r["brand"]
+        if r.get("variant"):
+            entry["variant"] = r["variant"]
+        if r.get("market"):
+            entry["market"] = r["market"]
         entry.update({
             "category": r["category"], "per100": per100, "basis": "mL",
             "servings": [{"label": r["servingSize"], "amount": float(ml), "unit": "mL", "mg": mg}],

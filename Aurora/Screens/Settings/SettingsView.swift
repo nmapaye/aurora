@@ -159,7 +159,7 @@ struct SettingsView: View {
                 }
 
                 group("Data") {
-                    row("Stored on This Device", detail: "Aurora keeps your entries on this iPhone or iPad. Deleting them does not change Apple Health.")
+                    row("Stored on This Device", detail: "Aurora keeps your entries on this iPhone or iPad. Deleting them leaves Apple Health as it is.")
                     Divider()
                     ShareLink(item: CSVFile(name: "aurora-caffeine-entries.csv") { [doses = state.doses, clock = model.clock] in
                         Export.doseEntriesCSV(doses, clock: clock)
@@ -172,7 +172,7 @@ struct SettingsView: View {
                         Export.dailyTotalsCSV(Export.dailyTotalRows(doses, now: now, clock: clock))
                     },
                               preview: SharePreview("Daily caffeine totals")) {
-                        row("Export Daily Caffeine Totals", detail: "CSV by day. Days without entries are marked “no record”, not 0 mg.", tinted: true)
+                        row("Export Daily Caffeine Totals", detail: "CSV by day. Empty days read “no record”, so they stay distinct from 0 mg days.", tinted: true)
                     }
                     Divider()
                     ShareLink(item: CSVFile(name: "aurora-reaction-tests.csv") { [sessions = state.vigilanceSessions] in
@@ -190,7 +190,7 @@ struct SettingsView: View {
                                 model.deleteAllData()
                             }
                         } message: {
-                            Text("This clears current caffeine, sleep, and reaction records. Settings, conversation snapshots, and recovery copies remain. Apple Health data is not changed.")
+                            Text("This clears current caffeine, sleep, and reaction records. Settings, conversation snapshots, and recovery copies remain. Apple Health data stays as it is.")
                         }
                     destructiveButton("Erase All Local Data", id: "erase-all-local-data") { confirmErase = true }
                         .alert("Erase All Local Aurora Data?", isPresented: $confirmErase) {
@@ -199,7 +199,7 @@ struct SettingsView: View {
                             }
                             Button("Cancel", role: .cancel) {}
                         } message: {
-                            Text("This permanently removes records, conversation, recovery and migration copies, preferences, local calendar connections, and Aurora reminders. Apple Health and external calendar events are not deleted. Export anything you want to keep first.")
+                            Text("This permanently removes records, conversation, recovery and migration copies, preferences, local calendar connections, and Aurora reminders. Apple Health and external calendar events stay as they are. Export anything you want to keep first.")
                         }
                     if let failure = model.mutationFailure { Text(failure).foregroundStyle(Palette.destructive) }
                 }
