@@ -23,6 +23,10 @@ let package = Package(
             exclude: ["Research/CITATIONS.md"],
             resources: [.copy("Resources/caffeine-db.json")]
         ),
+        .executableTarget(
+            name: "DrinkPhotoBenchmark",
+            dependencies: ["AuroraCore"]
+        ),
         .testTarget(
             name: "AuroraCoreTests",
             dependencies: ["AuroraCore"],

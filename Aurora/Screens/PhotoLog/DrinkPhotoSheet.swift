@@ -83,7 +83,7 @@ struct DrinkPhotoSheet: View {
             Task {
                 // Loaded into memory only; PhotosPicker runs out of process
                 // and needs no photo-library permission.
-                if let data = try? await item.loadTransferable(type: Data.self), let picked = UIImage(data: data) { begin(picked) }
+                if let data = try? await item.loadTransferable(type: Data.self), let picked = UIImage(data: data) { begin(picked, imageData: data) }
                 else { failure = "That photo couldn't be opened. Try another one." }
                 pickerItem = nil
             }
@@ -315,14 +315,19 @@ struct DrinkPhotoSheet: View {
 
     // MARK: Actions
 
-    private func begin(_ picked: UIImage) {
+    private func begin(_ picked: UIImage, imageData: Data? = nil) {
         guard let db else { return }
         failure = nil
         image = picked
         phase = .reading
         analysis?.cancel()
         analysis = Task {
-            let observation = await DrinkPhotoAnalyzer.analyze(picked)
+            let observation: DrinkPhotoObservation
+            if let imageData {
+                observation = await DrinkPhotoAnalyzer.analyze(imageData: imageData, db: db)
+            } else {
+                observation = await DrinkPhotoAnalyzer.analyze(picked, db: db)
+            }
             guard !Task.isCancelled else { return }
             app.tick()
             flow.review(observation, db: db, now: app.now)
