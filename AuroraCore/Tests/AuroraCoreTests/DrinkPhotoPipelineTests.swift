@@ -112,6 +112,7 @@ import ImageIO
         var accurateOCRCalls = 0
         var classifyCalls = 0
         var fmCalls = 0
+        var fmCancelledCalls = 0
 
         func record(_ keyPath: ReferenceWritableKeyPath<StageCounter, Int>) {
             lock.lock()
@@ -163,7 +164,10 @@ import ImageIO
                 if fmDelaySeconds > 0 {
                     try? await Task.sleep(for: .seconds(fmDelaySeconds))
                 }
-                if Task.isCancelled { return nil }
+                if Task.isCancelled {
+                    counter.record(\.fmCancelledCalls)
+                    return nil
+                }
                 return fmResult
             }
         )
@@ -289,8 +293,11 @@ import ImageIO
         )
         let outcome = await DrinkPhotoPipeline.analyze("slow-fm", db: db, policy: policy, cache: cache, backends: backends)
         #expect(outcome.timings.foundationModelTimedOut)
-        // Well under the model's 10 s delay, with room for a loaded CI runner.
-        #expect(outcome.timings.foundationModelMs < 5_000)
+        // The timeout cancels the model call instead of waiting out its 10 s
+        // delay. Checking the cancellation, not a wall-clock bound, keeps this
+        // reliable when a parallel test run saturates the runner's cores.
+        #expect(counter.fmCalls == 1 && counter.fmCancelledCalls == 1)
+        #expect(outcome.timings.foundationModelMs < 10_000)
         #expect(await cache.count == 0)
         // Vision fallback ("coffee") still yields candidates without hanging.
         if case .candidates(let list, _) = outcome.match {
