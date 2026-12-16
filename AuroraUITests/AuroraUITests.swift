@@ -94,8 +94,11 @@ final class AuroraUITests: XCTestCase {
             let bringDown = !element.exists || element.frame.minY < top + 8
             let from: CGFloat = bringDown ? 0.2 : 0.4
             let to: CGFloat = bringDown ? 0.4 : 0.2
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from)).press(
-                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)),
+            // In the margin beside the cards: a press on a chart selects a
+            // value there and the conversation doesn't scroll.
+            let margin = min(0.5, 10 / max(window.frame.width, 1))
+            window.coordinate(withNormalizedOffset: CGVector(dx: margin, dy: from)).press(
+                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: margin, dy: to)),
                 withVelocity: .slow, thenHoldForDuration: 0.05
             )
         }
@@ -677,7 +680,8 @@ final class AuroraUITests: XCTestCase {
         let window = app.windows.firstMatch
         func saveReachable() -> Bool {
             let frame = save.frame
-            return save.isHittable && frame.height >= 44 && frame.minY >= window.frame.minY
+            // 43.5: CI measured 43.99999999999989 for the 44 pt button.
+            return save.isHittable && frame.height >= 43.5 && frame.minY >= window.frame.minY
                 && frame.maxY <= composer.frame.minY && frame.maxY <= keyboard.frame.minY
         }
         dragConversation(toward: save, until: saveReachable)
