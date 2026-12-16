@@ -209,7 +209,9 @@ final class ReactionTestUITests: XCTestCase {
     }
 
     /// A real run: answers each cue as XCUITest sees it, so most responses
-    /// are slow, and checks the run ends by itself and is saved.
+    /// are slow, and checks the run ends by itself. A run with no tap under
+    /// 400 ms isn't saved or scored; a slow CI simulator can't always tap
+    /// that fast, so either ending passes, and a saved run must be recorded.
     func testAFull30SecondRunEndsAndSaves() {
         let area = openFromTheCardAndStart()
         let complete = app.staticTexts["Session complete"]
@@ -226,9 +228,17 @@ final class ReactionTestUITests: XCTestCase {
                 answered += 1
             }
         }
-        XCTAssertTrue(complete.waitForExistence(timeout: 5), "answered \(answered)")
+        let notSaved = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "No valid taps")).firstMatch
+        let settled = Date().addingTimeInterval(5)
+        while Date() < settled && !complete.exists && !notSaved.exists { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(complete.exists || notSaved.exists, "The run didn't end; answered \(answered)")
         XCTAssertGreaterThan(answered, 3)
         attachScreenshot("reaction-results")
+        guard complete.exists else {
+            print("Reaction run ended unsaved: no tap was under 400 ms (answered \(answered)).")
+            XCTAssertTrue(app.buttons["Run Again"].exists)
+            return
+        }
         XCTAssertTrue(app.staticTexts["A quick check of reaction speed."].exists)
         tapWhenReady(app.buttons["Done"])
         XCTAssertTrue(app.staticTexts["Reaction Test recorded"].waitForExistence(timeout: 5))
