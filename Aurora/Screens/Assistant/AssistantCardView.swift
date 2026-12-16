@@ -601,7 +601,7 @@ struct AssistantCardView: View {
                     EnergyMetricHero(item: alertness, showsOutOfHundred: true)
                 }
                 if let outlook = card.energy?.outlook {
-                    EnergyOutlookView(outlook: outlook, text: snapshotText, compact: true)
+                    EnergyOutlookView(outlook: outlook, text: snapshotText, clock: snapshotClock, compact: true)
                 }
             } else {
                 ForEach(card.briefingDisplayMetrics) { item in
@@ -612,7 +612,7 @@ struct AssistantCardView: View {
                     )
                 }
                 if let outlook = card.energy?.outlook {
-                    EnergyOutlookView(outlook: outlook, text: snapshotText, compact: true)
+                    EnergyOutlookView(outlook: outlook, text: snapshotText, clock: snapshotClock, compact: true)
                 }
             }
             // Missing inputs stay visible, with a way to add them.
