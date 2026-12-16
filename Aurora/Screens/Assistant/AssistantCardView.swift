@@ -26,6 +26,8 @@ struct AssistantCardView: View {
     /// Set when this card turns Saved while on screen, for the save moment.
     @State private var justSaved = false
     @State private var editingWakeReminders = false
+    @State private var showModelDetails = false
+    @State private var projectionMode: EnergyTimelineChart.DisplayMode?
 
     private enum CardField: Hashable { case amount, source, note, search }
 
@@ -65,6 +67,7 @@ struct AssistantCardView: View {
                 halfLifeHours: app.state.prefs.halfLife))
         }
         .sheet(item: $editingSleep, content: sleepEditor)
+        .sheet(isPresented: $showModelDetails) { CaffeineModelDetailsSheet() }
     }
 
     /// The number pad has no return key; Done ends editing so the rest of
@@ -161,8 +164,28 @@ struct AssistantCardView: View {
     }
     /// The symbol is decoration: VoiceOver would read its own name ("Do Not
     /// Disturb" for the moon), so only the title is spoken.
+    private var displayedTitle: String {
+        guard card.kind == .energyProjection,
+              let energy = card.energy,
+              let projection = energy.projection,
+              !projection.points.isEmpty else {
+            return card.title
+        }
+        if activeProjectionMode(for: energy) == .caffeine, let tl = energy.caffeineTimeline {
+            return TimelineLabels.projectionCardTitle(isCaffeineMode: true, windowStart: tl.windowStart, windowEnd: tl.windowEnd)
+        }
+        let firstT = projection.points.first?.t ?? projection.capturedAt
+        let lastT = projection.points.last?.t ?? projection.capturedAt
+        return TimelineLabels.projectionCardTitle(isCaffeineMode: false, windowStart: firstT, windowEnd: lastT)
+    }
+
+    private func activeProjectionMode(for energy: EnergySnapshot) -> EnergyTimelineChart.DisplayMode {
+        let desired = projectionMode ?? EnergyTimelineChart.defaultMode(for: energy)
+        return (desired == .caffeine && energy.caffeineTimeline == nil) ? .alertness : desired
+    }
+
     private var title: some View {
-        Label { Text(card.title) } icon: { Image(systemName: symbol).accessibilityHidden(true) }
+        Label { Text(displayedTitle) } icon: { Image(systemName: symbol).accessibilityHidden(true) }
             .font(Typography.cardTitle)
             .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
             // One header element: automation can otherwise find the symbol
@@ -478,7 +501,7 @@ struct AssistantCardView: View {
             ForEach(card.metrics.filter { $0.id == "alertness" || card.kind != .energy }) { item in
                 EnergyMetricHero(item: item)
             }
-            if let outlook = card.energy?.outlook { EnergyOutlookView(outlook: outlook, text: snapshotText) }
+            if let outlook = card.energy?.outlook { EnergyOutlookView(outlook: outlook, text: snapshotText, clock: snapshotClock) }
             // Missing inputs stay visible, with a way to add them.
             EnergyRecordActions(metrics: card.metrics) { kind in assistant.send(kind == "sleep" ? "Log sleep" : "Log caffeine", app: app) }
             // Everything else only when asked for.
@@ -500,13 +523,24 @@ struct AssistantCardView: View {
     @ViewBuilder private var projection: some View {
         if let energy = card.energy, let projection = energy.projection, !projection.points.isEmpty {
             if let line = card.projectionStatusLine { Text(line).font(.footnote).foregroundStyle(Palette.destructive) }
-            let chart = EnergyTimelineChart(snapshot: energy, projection: projection, text: snapshotText, timeZone: snapshotClock.timeZone)
+            let modeBinding = Binding(
+                get: { activeProjectionMode(for: energy) },
+                set: { projectionMode = $0 }
+            )
+            let chart = EnergyTimelineChart(
+                snapshot: energy,
+                projection: projection,
+                text: snapshotText,
+                timeZone: snapshotClock.timeZone,
+                mode: modeBinding,
+                onOpenModelDetails: { showModelDetails = true }
+            )
             chart
-            if let outlook = energy.outlook { EnergyOutlookView(outlook: outlook, text: snapshotText) }
             CardDisclosure(title: "What’s recorded in this window") { chart.observations.padding(.top, Metrics.xs) }
-            CardDisclosure(title: "What the Model Used") { EnergyEvidenceSections(snapshot: energy, text: snapshotText) }
-            CardDisclosure(title: "What this means") {
-                Text(EnergyExplainer.meaning).font(.footnote).fixedSize(horizontal: false, vertical: true)
+            CardDisclosure(title: "Model details") {
+                ProjectionModelDetailsContent(snapshot: energy, text: snapshotText) {
+                    showModelDetails = true
+                }
             }
         } else {
             if let line = card.projectionStatusLine {

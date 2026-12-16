@@ -72,6 +72,7 @@ struct AssistantView: View {
     @State private var erased: Double = 0
     /// From the erase's start until the welcome is back; takes no touches.
     @State private var clearing = false
+    @State private var showBedtimeDetails = false
 
     var body: some View {
         @Bindable var assistant = assistant
@@ -214,6 +215,7 @@ struct AssistantView: View {
         .modifier(ConversationObservers(assistant: assistant, router: router, app: app, dictation: dictation,
                                         input: $input, keyboardOverlap: $keyboardOverlap, composerFocused: composerFocused))
         .modifier(ConversationSheets(assistant: assistant, router: router, app: app, showHealthConnection: $router.showHealthConnection, onDismiss: sheetClosed))
+        .sheet(isPresented: $showBedtimeDetails) { CaffeineModelDetailsSheet() }
     }
 
     /// This UI owner reads the real presentation state at consumption time,
@@ -331,6 +333,12 @@ struct AssistantView: View {
     /// One member, so the body stays quick to type-check.
     @ViewBuilder private func top(_ proxy: ScrollViewProxy) -> some View {
         identity
+        if app.phase == .ready {
+            BedtimeCaffeineSummaryCard(
+                onOpenDetails: { showBedtimeDetails = true },
+                onOpenTimeline: { assistant.send("Show my energy curve", app: app) }
+            )
+        }
         if ConversationWindow.first(windowStart, count: assistant.conversation.messages.count) > 0 {
             Button { showEarlierMessages(proxy) } label: {
                 Label("Show earlier messages", systemImage: "arrow.up")

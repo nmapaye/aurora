@@ -21,17 +21,44 @@ struct DesignGalleryView: View {
     @State private var showSetup = false
     @State private var welcome: WelcomeFixture?
     @State private var cutoffFixture = CutoffFixture.feasible
+    @State private var showModelDetails = false
+    @State private var photoPreview: PhotoPreviewFixture?
+    private let focusCard: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    enum PhotoPreviewFixture: String, CaseIterable, Identifiable {
+        case redBullExact = "Red Bull 8.4 oz"
+        case redBullAmbiguous = "Red Bull (no size)"
+        case cocaColaEU = "Coca-Cola 330 mL EU"
+        var id: String {
+            switch self {
+            case .redBullExact: "redBullExact"
+            case .redBullAmbiguous: "redBullAmbiguous"
+            case .cocaColaEU: "cocaColaEU"
+            }
+        }
+        var observation: DrinkPhotoObservation {
+            switch self {
+            case .redBullExact:
+                DrinkPhotoObservation(recognizedText: ["Red Bull", "ENERGY DRINK", "8.4 FL OZ (250 mL)"])
+            case .redBullAmbiguous:
+                DrinkPhotoObservation(recognizedText: ["Red Bull", "ENERGY DRINK"])
+            case .cocaColaEU:
+                DrinkPhotoObservation(recognizedText: ["COCA-COLA", "330 mL", "EU"])
+            }
+        }
+    }
     private let kinds: [AssistantCard.Kind] = [.caffeineDraft, .sleepDraft, .energy, .energyProjection, .energyCheckIn, .cutoffScenario, .trends, .calendar, .reaction, .history, .exports, .briefing, .reminders, .clarification, .welcome, .capabilities, .repeatDrink, .receipt]
     private let energyKinds: Set<AssistantCard.Kind> = [.energy, .energyProjection, .energyCheckIn]
 
     /// Synthetic energy states. Populated and stale use made-up manual
     /// records; sample uses Sample Data; nothing reads personal records.
     enum EnergyVariant: String, CaseIterable {
-        case populated, missing, sample, stale, failure, modelUnavailable
+        case populated, noSleepFreshDrink, missing, sample, stale, failure, modelUnavailable
         var title: String {
             switch self {
             case .populated: "Populated"
+            case .noSleepFreshDrink: "Fresh drink · no sleep"
             case .missing: "Missing records"
             case .sample: "Sample Data"
             case .stale: "Earlier snapshot"
@@ -60,6 +87,7 @@ struct DesignGalleryView: View {
         let fixture = GalleryFixture.make()
         _fixtureApp = State(initialValue: fixture.app)
         _fixtureAssistant = State(initialValue: fixture.assistant)
+        focusCard = ProcessInfo.processInfo.arguments.contains("-AuroraGalleryFocusCard")
         // UI captures preselect with `-AuroraGalleryExperience <kind>` and
         // `-AuroraGalleryCutoff <fixture>`, since a menu that scrolls at the
         // largest text can't be driven reliably.
@@ -70,43 +98,48 @@ struct DesignGalleryView: View {
         if let raw = defaults.string(forKey: "AuroraGalleryCutoff"), let fixture = CutoffFixture(rawValue: raw) {
             _cutoffFixture = State(initialValue: fixture)
         }
+        if let raw = defaults.string(forKey: "AuroraGalleryEnergyVariant"), let variant = EnergyVariant(rawValue: raw) {
+            _energyVariant = State(initialValue: variant)
+        }
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Metrics.xl) {
-                    Text("Synthetic fixtures only. Native controls, typography, source labels, and accessibility settings use the same renderer as the conversation.")
-                        .font(Typography.explanation).foregroundStyle(Palette.textSecondary)
-                    Toggle("Populate sample records", isOn: $populated)
-                    Picker("Experience", selection: $kind) {
-                        ForEach(kinds, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    .accessibilityIdentifier("gallery-experience")
-                    if energyKinds.contains(kind) {
-                        Picker("Energy fixture", selection: $energyVariant) {
-                            ForEach(EnergyVariant.allCases, id: \.self) { Text($0.title).tag($0) }
+                    if !focusCard {
+                        Text("Synthetic fixtures only. Native controls, typography, source labels, and accessibility settings use the same renderer as the conversation.")
+                            .font(Typography.explanation).foregroundStyle(Palette.textSecondary)
+                        Toggle("Populate sample records", isOn: $populated)
+                        Picker("Experience", selection: $kind) {
+                            ForEach(kinds, id: \.self) { Text($0.rawValue).tag($0) }
                         }
-                        .accessibilityIdentifier("gallery-energy-variant")
-                    } else if kind == .cutoffScenario {
-                        Picker("Cutoff fixture", selection: $cutoffFixture) {
-                            ForEach(CutoffFixture.allCases) { Text($0.rawValue).tag($0) }
+                        .accessibilityIdentifier("gallery-experience")
+                        if energyKinds.contains(kind) {
+                            Picker("Energy fixture", selection: $energyVariant) {
+                                ForEach(EnergyVariant.allCases, id: \.self) { Text($0.title).tag($0) }
+                            }
+                            .accessibilityIdentifier("gallery-energy-variant")
+                        } else if kind == .cutoffScenario {
+                            Picker("Cutoff fixture", selection: $cutoffFixture) {
+                                ForEach(CutoffFixture.allCases) { Text($0.rawValue).tag($0) }
+                            }
+                            .accessibilityIdentifier("gallery-cutoff-variant")
+                        } else if kind == .receipt {
+                            Picker("Apple Health row", selection: $receiptHealth) {
+                                ForEach(ReceiptHealth.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                            }
+                            .accessibilityIdentifier("gallery-receipt-health")
+                        } else {
+                            Toggle("Earlier snapshot (3 hours ago)", isOn: $earlier)
+                                .accessibilityIdentifier("gallery-earlier")
                         }
-                        .accessibilityIdentifier("gallery-cutoff-variant")
-                    } else if kind == .receipt {
-                        Picker("Apple Health row", selection: $receiptHealth) {
-                            ForEach(ReceiptHealth.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        Picker("Interaction state", selection: $state) {
+                            Text("Live").tag(AssistantCard.State?.none)
+                            ForEach(states, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
                         }
-                        .accessibilityIdentifier("gallery-receipt-health")
-                    } else {
-                        Toggle("Earlier snapshot (3 hours ago)", isOn: $earlier)
-                            .accessibilityIdentifier("gallery-earlier")
+                        Text("Evidence and actions").font(.title2)
                     }
-                    Picker("Interaction state", selection: $state) {
-                        Text("Live").tag(AssistantCard.State?.none)
-                        ForEach(states, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
-                    }
-                    Text("Evidence and actions").font(.title2)
                     ForEach(experience) { message in
                         if let card = message.card {
                             // Its switches reach the real notification center, so they stay off here.
@@ -120,18 +153,24 @@ struct DesignGalleryView: View {
                     if let failure = fixtureAssistant.failure {
                         Text(failure).font(.footnote).foregroundStyle(Palette.destructive)
                     }
-                    healthChoices
-                    onboarding
-                    MotionFixtures()
-                    tokens
-                    Text(reduceMotion ? "Reduce Motion: static treatment" : "Motion follows device accessibility settings")
-                        .font(Typography.source)
+                    if !focusCard { healthChoices }
+                    caffeineTimelineAndPhotoFixtures
+                    if !focusCard {
+                        onboarding
+                        MotionFixtures()
+                        tokens
+                        Text(reduceMotion ? "Reduce Motion: static treatment" : "Motion follows device accessibility settings")
+                            .font(Typography.source)
+                    }
                 }
                 .padding(Metrics.lg).frame(maxWidth: Metrics.contentMaxWidth)
                 .frame(maxWidth: .infinity)
             }
             .background(Palette.screen)
             .navigationTitle("Aurora Design Gallery")
+            .navigationBarTitleDisplayMode(focusCard ? .inline : .automatic)
+            .toolbarBackground(focusCard ? .visible : .automatic, for: .navigationBar)
+            .toolbarBackground(Palette.screen, for: .navigationBar)
             .accessibilityIdentifier("aurora-design-gallery")
         }
         .environment(fixtureApp).environment(fixtureAssistant).environment(Router())
@@ -139,6 +178,12 @@ struct DesignGalleryView: View {
             HealthConnectionView()
                 .environment(fixtureApp)
                 .dynamicTypeSize(healthAtAccessibilitySize ? .accessibility5 : .large)
+        }
+        .sheet(isPresented: $showModelDetails) {
+            CaffeineModelDetailsSheet()
+        }
+        .sheet(item: $photoPreview) { fixture in
+            DrinkPhotoSheet(previewObservation: fixture.observation)
         }
         .task {
             fixtureApp.load(); fixtureApp.loadSampleData()
@@ -181,6 +226,25 @@ struct DesignGalleryView: View {
             Button("Show Health choices") { showHealthChoices = true }
                 .buttonStyle(.auroraSecondary)
                 .accessibilityIdentifier("gallery-health-choices")
+        }
+    }
+
+    private var caffeineTimelineAndPhotoFixtures: some View {
+        VStack(alignment: .leading, spacing: Metrics.sm) {
+            Text("Caffeine timeline & photo fixtures").font(.title2)
+            BedtimeCaffeineSummaryCard(
+                onOpenDetails: { showModelDetails = true },
+                onOpenTimeline: { kind = .energyProjection }
+            )
+            .accessibilityIdentifier("gallery-bedtime-summary")
+            Button("Show caffeine model details") { showModelDetails = true }
+                .buttonStyle(.auroraSecondary)
+                .accessibilityIdentifier("gallery-model-details")
+            ForEach(PhotoPreviewFixture.allCases) { fixture in
+                Button("Photo review · \(fixture.rawValue)") { photoPreview = fixture }
+                    .buttonStyle(.auroraSecondary)
+                    .accessibilityIdentifier("gallery-photo-\(fixture.id)")
+            }
         }
     }
 
@@ -279,9 +343,11 @@ struct DesignGalleryView: View {
 extension DesignGalleryView {
     @MainActor private func showEnergy() async {
         fixtureApp.deleteAllData()
+        fixtureApp.setPrefs { $0.plannedBedtimeMinute = nil }
         switch energyVariant {
         case .sample: fixtureApp.loadSampleData()
         case .missing, .modelUnavailable: break
+        case .noSleepFreshDrink: seedNoSleepFreshDrink()
         case .populated, .stale, .failure: seedSyntheticEnergyRecords()
         }
         fixtureApp.tick()
@@ -300,11 +366,16 @@ extension DesignGalleryView {
             fixtureAssistant.failure = IntelligenceFailure.unavailable.errorDescription
             let card = AssistantCards.make(.clarification, state: fixtureApp.state, now: now, clock: fixtureApp.clock, text: fixtureApp.text)
             fixtureAssistant.conversation.messages.append(.init(text: card.summary, card: card))
-        case .populated, .missing, .sample:
+        case .populated, .noSleepFreshDrink, .missing, .sample:
             if let intent = current.refreshIntent {
                 await fixtureAssistant.handle(intent, input: "Gallery fixture", app: fixtureApp)
             }
         }
+    }
+
+    @MainActor private func seedNoSleepFreshDrink() {
+        let now = AppModel.currentMillis()
+        _ = fixtureApp.addCustomDose(.init(mg: "95", source: "Drip", timestamp: now, note: "Synthetic fixture"))
     }
 
     static func calendarFixtures(now: Date) -> [Commitment] {
@@ -330,9 +401,30 @@ extension DesignGalleryView {
     /// Made-up manual records for the populated and stale fixtures.
     @MainActor private func seedSyntheticEnergyRecords() {
         let now = AppModel.currentMillis()
-        fixtureApp.addManualSleep(.init(start: now - 11 * hourMs, end: now - 4 * hourMs, note: "Synthetic fixture"))
+        for nightOffset in 0..<3 {
+            let offset = Double(nightOffset) * dayMs
+            fixtureApp.addManualSleep(.init(start: now - offset - 11 * hourMs, end: now - offset - 4 * hourMs, note: "Synthetic fixture"))
+        }
         _ = fixtureApp.addCustomDose(.init(mg: "95", source: "Drip", timestamp: now - 3 * hourMs, note: "Synthetic fixture"))
-        _ = fixtureApp.addCustomDose(.init(mg: "60", source: "Tea", timestamp: now - 90 * minuteMs, note: "Synthetic fixture"))
+        _ = fixtureApp.addCustomDose(.init(mg: "63", source: "Espresso", timestamp: now - 90 * minuteMs, note: "Synthetic fixture"))
+        fixtureApp.saveReactionTest(VigilanceSession(
+            id: "gallery:vigilance:1",
+            startedAt: now - 2 * hourMs - 30_000,
+            completedAt: now - 2 * hourMs,
+            durationMs: 30_000,
+            trialCount: 8,
+            validReactionCount: 8,
+            falseStartCount: 0,
+            lapseCount: 0,
+            medianReactionMs: 285,
+            meanReactionMs: 292,
+            fastestReactionMs: 248,
+            reactionStdDevMs: 28,
+            score: 84,
+            rating: .steady,
+            protocolVersion: 2,
+            input: .touch
+        ))
         fixtureApp.addEnergyCheckIn(.init(id: RecordID.newEnergyCheckInID(now: now - hourMs), recordedAt: now - hourMs, rating: 3, note: "Synthetic fixture"))
     }
 }
