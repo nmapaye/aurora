@@ -82,6 +82,25 @@ final class AuroraUITests: XCTestCase {
         XCTAssertTrue(ownsFocus, "\(field.identifier) never took keyboard focus")
         field.typeText(text)
     }
+    /// Drags the conversation a fixed distance at a time toward `element`
+    /// until `isClear` holds. Content above the visible area is brought down
+    /// and content below it brought up, so a drag that goes too far is
+    /// undone by the next one instead of carrying the element off screen.
+    private func dragConversation(toward element: XCUIElement, tries: Int = 12, until isClear: () -> Bool) {
+        let window = app.windows.firstMatch
+        for _ in 0..<tries where !isClear() {
+            let navigation = app.navigationBars.firstMatch
+            let top = navigation.exists ? navigation.frame.maxY : window.frame.minY
+            let bringDown = !element.exists || element.frame.minY < top + 8
+            let from: CGFloat = bringDown ? 0.2 : 0.4
+            let to: CGFloat = bringDown ? 0.4 : 0.2
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from)).press(
+                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)),
+                withVelocity: .slow, thenHoldForDuration: 0.05
+            )
+        }
+    }
+
     private func tapQuick(_ label: String) {
         let button = app.buttons["assistant-quick-" + label]
         // Only four quick actions remain; others are the same request typed.
@@ -661,12 +680,7 @@ final class AuroraUITests: XCTestCase {
             return save.isHittable && frame.height >= 44 && frame.minY >= window.frame.minY
                 && frame.maxY <= composer.frame.minY && frame.maxY <= keyboard.frame.minY
         }
-        for _ in 0..<6 where !saveReachable() {
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(
-                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)),
-                withVelocity: .slow, thenHoldForDuration: 0.05
-            )
-        }
+        dragConversation(toward: save, until: saveReachable)
         // Kept for visual diagnosis whether or not the geometry passes.
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "Draft Save with numeric keyboard"
@@ -1205,8 +1219,8 @@ final class AuroraUITests: XCTestCase {
         XCTAssertTrue(cardTitle("energy").waitForExistence(timeout: 5))
 
         let save = app.buttons["assistant-dose-save"]
-        for _ in 0..<16 where !amount.isHittable { app.swipeDown() }
-        XCTAssertTrue(amount.isHittable)
+        dragConversation(toward: amount, tries: 24) { amount.isHittable }
+        XCTAssertTrue(amount.isHittable, "Amount \(amount.frame)")
         enter("80", into: amount)
         // Same fixed-distance drags as the keyboard test, until Save is clear
         // of the composer and the number pad.
@@ -1216,11 +1230,7 @@ final class AuroraUITests: XCTestCase {
             save.isHittable && save.frame.maxY <= composer.frame.minY
                 && (!keyboard.exists || save.frame.maxY <= keyboard.frame.minY)
         }
-        for _ in 0..<6 where !saveReachable() {
-            window().coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(
-                forDuration: 0.05, thenDragTo: window().coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)),
-                withVelocity: .slow, thenHoldForDuration: 0.05)
-        }
+        dragConversation(toward: save, until: saveReachable)
         XCTAssertTrue(saveReachable(), "Save \(save.frame)")
         save.tap()
         let below = app.buttons["assistant-new-below"]

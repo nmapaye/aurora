@@ -142,6 +142,9 @@ final class AppModel {
             }
             if Self.launchedForUITestReset {
                 state = AppState()
+                // A run that an earlier test ended mid-way leaves this set,
+                // which would add a "Test interrupted" card to the next launch.
+                UserDefaults.standard.removeObject(forKey: AssistantModel.reactionInProgressKey)
                 if Self.launchedAsPreTermsInstall { state.completeOnboarding(now: Self.currentMillis()) }
             }
             phase = .ready

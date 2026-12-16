@@ -60,10 +60,22 @@ final class ServingWorkflowUITests: XCTestCase {
         revealInSheet(celsiusMatch)
         celsiusMatch.tap()
 
+        // The fixed-servings note sits above the amount. The form only keeps
+        // rows near the screen, so check it before scrolling down past it.
+        let fixedServings = self.label(containing: "fixed servings only")
+        for _ in 0..<8 where !(fixedServings.exists && fixedServings.isHittable) {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68)).press(
+                forDuration: 0.05,
+                thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                withVelocity: .slow,
+                thenHoldForDuration: 0.05
+            )
+        }
+        XCTAssertTrue(fixedServings.exists, "Expected the fixed-servings note for Celsius")
+
         let calculatedMg = app.descendants(matching: .any)["serving-calculated-mg"].firstMatch
         revealInSheet(calculatedMg)
         XCTAssertTrue(self.label(containing: "200 mg").waitForExistence(timeout: 5))
-        XCTAssertTrue(self.label(containing: "fixed servings only").exists)
         attachScreenshot("\(label) · 01-new-serving-catalog")
 
         tapWhenReady(app.buttons["serving-editor-save"])

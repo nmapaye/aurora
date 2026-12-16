@@ -15,7 +15,8 @@ public enum CaffeineSearchScope: String, Equatable, Sendable {
 
     public var prompt: String {
         switch self {
-        case .savedHistory: "Search saved drinks, notes, or mg"
+        // Short enough for the search bar at every text size; amounts in mg match too.
+        case .savedHistory: "Drink or note"
         case .caffeineCatalog: "Search caffeine catalog (USDA & brands)"
         }
     }
