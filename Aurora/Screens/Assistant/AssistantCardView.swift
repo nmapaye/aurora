@@ -5,6 +5,7 @@ struct AssistantCardView: View {
     let message: ConversationMessage
     let card: AssistantCard
     @Environment(AppModel.self) private var app
+    @Environment(AdvancedInsightsStore.self) private var advancedInsights
     @Environment(AssistantModel.self) private var assistant
     @State private var metric = "Caffeine"
     /// The open draft's "nothing is saved yet" note, behind its info button.
@@ -43,6 +44,7 @@ struct AssistantCardView: View {
     /// content, and an open check-in editor already states it.
     private var showsSummary: Bool {
         !card.summary.isEmpty && ![.energy, .briefing, .energyProjection].contains(card.kind) && !repeatsCheckInLabel
+            && !(advancedInsights.locked && card.kind == .cutoffScenario)
     }
 
     // The body is split into members so each is type-checked on its own;
@@ -59,10 +61,14 @@ struct AssistantCardView: View {
         .toolbar { keyboardDone }
         .sheet(item: $editingDose, content: doseEditor)
         .sheet(item: $impactDose) { dose in
-            DrinkImpactSheet(dose: dose, input: DrinkImpact.Input(
-                kind: DrinkImpact.Kind.guess(from: dose.source), loggedMg: dose.mg, drankAt: dose.timestamp,
-                bedtime: DrinkImpact.defaultBedtime(after: dose.timestamp, sleeps: app.state.sleeps, now: app.now, clock: app.clock),
-                halfLifeHours: app.state.prefs.halfLife))
+            if advancedInsights.locked {
+                AdvancedInsightsOffer().padding(Metrics.lg)
+            } else {
+                DrinkImpactSheet(dose: dose, input: DrinkImpact.Input(
+                    kind: DrinkImpact.Kind.guess(from: dose.source), loggedMg: dose.mg, drankAt: dose.timestamp,
+                    bedtime: DrinkImpact.defaultBedtime(after: dose.timestamp, sleeps: app.state.sleeps, now: app.now, clock: app.clock),
+                    halfLifeHours: app.state.prefs.halfLife))
+            }
         }
         .sheet(item: $editingSleep, content: sleepEditor)
     }
@@ -359,9 +365,12 @@ struct AssistantCardView: View {
                 .buttonStyle(.auroraPrimary).accessibilityIdentifier("assistant-reaction-start")
         case .history: history
         case .exports: exports
-        case .energyProjection: projection
+        case .energyProjection:
+            if advancedInsights.locked { AdvancedInsightsOffer() } else { projection }
         case .energyCheckIn: checkInEditor
-        case .cutoffScenario: CutoffScenarioCardView(message: message, card: card, active: draftActive)
+        case .cutoffScenario:
+            if advancedInsights.locked { AdvancedInsightsOffer() }
+            else { CutoffScenarioCardView(message: message, card: card, active: draftActive) }
         case .caffeineAtTime: CaffeineAtTimeCardView(message: message, card: card, active: active)
         case .reminders: reminders
         case .clarification:
@@ -478,7 +487,9 @@ struct AssistantCardView: View {
             ForEach(card.metrics.filter { $0.id == "alertness" || card.kind != .energy }) { item in
                 EnergyMetricHero(item: item)
             }
-            if let outlook = card.energy?.outlook { EnergyOutlookView(outlook: outlook, text: snapshotText) }
+            if let outlook = card.energy?.outlook, !advancedInsights.locked {
+                EnergyOutlookView(outlook: outlook, text: snapshotText)
+            }
             // Missing inputs stay visible, with a way to add them.
             EnergyRecordActions(metrics: card.metrics) { kind in assistant.send(kind == "sleep" ? "Log sleep" : "Log caffeine", app: app) }
             // Everything else only when asked for.
@@ -757,7 +768,9 @@ struct AssistantCardView: View {
     @ViewBuilder private var trends: some View {
         Picker("Recorded Signal", selection: $metric) { ForEach(["Caffeine", "Sleep", "Reaction"], id: \.self) { Text($0).tag($0) } }.pickerStyle(.segmented).accessibilityIdentifier("assistant-trend-metric")
         Picker("Range", selection: $days) { Text("Week").tag(7); Text("Month").tag(30) }.pickerStyle(.segmented).accessibilityIdentifier("assistant-trend-range")
-        if let series = card.series.first(where: { $0.metric == metric && $0.days == days }) {
+        if advancedInsights.locked && (days > 7 || metric == "Sleep") {
+            AdvancedInsightsOffer()
+        } else if let series = card.series.first(where: { $0.metric == metric && $0.days == days }) {
             DailyBarChart(title: metric == "Caffeine" && days == 7 ? "Recorded caffeine · this week" : "Recorded \(metric.lowercased()) · \(days) days", days: series.points.map {
                 .init(date: $0.date, value: $0.value, title: snapshotText.weekdayDate($0.date), readout: $0.detail, isSample: $0.sample)
             }, unit: series.unit, accent: metric == "Caffeine" ? Palette.caffeineAccent : Palette.tint, accessibilitySummary: series.summary, emptyMessage: "No \(metric.lowercased()) recorded in this range.", framed: false).environment(\.timeZone, snapshotClock.timeZone)
