@@ -1288,8 +1288,12 @@ final class AuroraUITests: XCTestCase {
     func testGalleryMotionFixtureEndsAndStaysStatic() {
         openGallery()
         let phase = app.segmentedControls["gallery-motion-phase"]
-        for _ in 0..<16 where !phase.isHittable { app.swipeUp() }
+        // The switch sits under the picker; both have to be on screen, or the
+        // tap on the switch lands outside the window.
+        let still = app.switches["Static, as with Reduce Motion"]
+        for _ in 0..<16 where !(phase.isHittable && still.isHittable) { app.swipeUp() }
         XCTAssertTrue(phase.isHittable)
+        XCTAssertTrue(still.isHittable, "Switch \(still.frame)")
         let preview = app.descendants(matching: .any)["gallery-motion-preview"].firstMatch
         // A tap returns before SwiftUI's accessibility snapshot necessarily
         // reflects the new state. Wait for the same required caption rather
@@ -1306,7 +1310,6 @@ final class AuroraUITests: XCTestCase {
         expectCaption("Stopped · last frame fades out")
         phase.buttons["Failed"].tap()
         expectCaption("Failed · last frame fades out")
-        let still = app.switches["Static, as with Reduce Motion"]
         still.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         phase.buttons["Working"].tap()
         expectCaption("Working · static light")
