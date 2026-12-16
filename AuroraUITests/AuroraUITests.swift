@@ -1207,8 +1207,9 @@ final class AuroraUITests: XCTestCase {
         attachScreenshot("Draft from a tile while typing")
     }
 
-    /// Saving an earlier draft while reading it adds a receipt at the end
-    /// without moving the page; "New message below" then shows the receipt.
+    /// Saving an earlier draft while reading it replaces the editor with a
+    /// receipt at the end and shows the receipt's start, with no "New
+    /// message below" capsule (design.md: a saved drink replaces its editor).
     func testReplyWhileReadingEarlierMessagesKeepsThePlace() {
         finishSetup()
         app.buttons["assistant-quick-Log caffeine"].tap()
@@ -1221,10 +1222,10 @@ final class AuroraUITests: XCTestCase {
         XCTAssertTrue(cardTitle("trends").waitForExistence(timeout: 5))
         tapQuick("How is my energy?")
         XCTAssertTrue(cardTitle("energy").waitForExistence(timeout: 5))
-        // The receipt is held only when the end is well below the screen.
-        // Shorter cards on a tall iPad screen left it in reach, so add cards
-        // until the latest starts at least a screen and a half below the
-        // draft's amount field. On iPhone the three cards already do.
+        // Keep the end well below the draft, so showing the receipt is a
+        // real move. Shorter cards on a tall iPad screen left it in reach,
+        // so add cards until the latest starts at least a screen and a half
+        // below the draft's amount field. On iPhone the three cards do.
         let more = [("Show my energy curve", "energyProjection"), ("Show this week", "trends"), ("How is my energy?", "energy")]
         var latest = cardTitle("energy")
         let screen = app.windows.firstMatch.frame.height
@@ -1254,20 +1255,16 @@ final class AuroraUITests: XCTestCase {
         dragConversation(toward: save, until: saveReachable)
         XCTAssertTrue(saveReachable(), "Save \(save.frame)")
         save.tap()
-        let below = app.buttons["assistant-new-below"]
-        XCTAssertTrue(below.waitForExistence(timeout: 5), app.debugDescription)
-        attachScreenshot("Reply held while reading earlier messages")
-        // The saved draft collapses to its compact summary while the new receipt stays held below.
-        let savedNote = app.staticTexts["assistant-draft-closed-summary"]
-        XCTAssertTrue(savedNote.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["Saved. See the receipt below."].exists)
-        XCTAssertFalse(app.buttons["assistant-undo"].isHittable, "The page jumped to the new receipt")
-        below.tap()
-        XCTAssertTrue(below.waitForNonExistence(timeout: 5))
+        // The receipt's start is revealed, though it was far below.
         let undo = app.buttons["assistant-undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
         let receipt = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: undo)
-        XCTAssertEqual(XCTWaiter.wait(for: [receipt], timeout: 3), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [receipt], timeout: 5), .completed, "Undo \(undo.frame)")
+        attachScreenshot("Receipt shown after saving an earlier draft")
+        // The editor is gone, and nothing is held below.
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(amount.exists)
+        XCTAssertFalse(app.buttons["assistant-new-below"].exists)
     }
 
     /// A long conversation renders its latest messages; earlier ones come a
