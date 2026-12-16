@@ -1221,16 +1221,23 @@ final class AuroraUITests: XCTestCase {
         XCTAssertTrue(cardTitle("trends").waitForExistence(timeout: 5))
         tapQuick("How is my energy?")
         XCTAssertTrue(cardTitle("energy").waitForExistence(timeout: 5))
-        // An iPad screen holds the draft and the latest card together, so the
-        // receipt would arrive in view. Two more cards keep the end below.
-        if app.windows.firstMatch.frame.height > 1000 {
-            tapQuick("Show my energy curve")
-            XCTAssertTrue(app.staticTexts.matching(identifier: "assistant-card-energyProjection")
-                .element(boundBy: 1).waitForExistence(timeout: 5))
-            tapQuick("Show this week")
-            XCTAssertTrue(app.staticTexts.matching(identifier: "assistant-card-trends")
-                .element(boundBy: 1).waitForExistence(timeout: 5))
+        // The receipt is held only when the end is well below the screen.
+        // Shorter cards on a tall iPad screen left it in reach, so add cards
+        // until the latest starts at least a screen and a half below the
+        // draft's amount field. On iPhone the three cards already do.
+        let more = [("Show my energy curve", "energyProjection"), ("Show this week", "trends"), ("How is my energy?", "energy")]
+        var latest = cardTitle("energy")
+        let screen = app.windows.firstMatch.frame.height
+        for (label, kind) in more + more where latest.frame.minY - amount.frame.minY < screen * 1.5 {
+            let titles = app.staticTexts.matching(identifier: "assistant-card-\(kind)")
+            let before = titles.count
+            tapQuick(label)
+            let added = titles.element(boundBy: before)
+            XCTAssertTrue(added.waitForExistence(timeout: 5), "No new \(kind) card")
+            latest = added
         }
+        XCTAssertGreaterThanOrEqual(latest.frame.minY - amount.frame.minY, screen * 1.5,
+                                    "Latest card \(latest.frame), amount \(amount.frame)")
 
         let save = app.buttons["assistant-dose-save"]
         dragConversation(toward: amount, tries: 40) { amount.isHittable }
