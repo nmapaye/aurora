@@ -86,3 +86,30 @@ device checklist, Apple-only scope verification, methodology/claims review, real
 contact and working URLs, actual screenshots, age rating, export compliance, accurate
 privacy/accessibility answers, price/storefronts and reviewer instructions.
 No blocking data-loss, unauthorized-write, crash or accessibility defects may remain.
+
+## Free download and Advanced Insights cutover (HOLD)
+
+The upfront paid-download description above records the previous plan, not
+approval to change live pricing. The planned replacement is a free download
+plus a one-time Advanced Insights unlock. Logging, basic caffeine curve,
+weekly caffeine/reaction trends, raw records and export stay free. Longer
+trends, sleep trends, Sleep Impact and advanced energy/cutoff forecasts are
+the unlock. No records are removed or rewritten.
+
+- Configure `AURORA_INSIGHTS_PRODUCT_ID` only with the exact existing/App
+  Store Connect non-consumable identifier. Never substitute a made-up
+  production SKU. The app uses StoreKit's localized display price; the
+  planned US storefront price is $9.99, not a fallback in the app.
+- Verify whether real paid downloads occurred before cutover. If they did,
+  set `AURORA_FIRST_FREE_BUILD` to the first free iOS build with a verified
+  chronological transition; earlier verified AppTransaction builds retain
+  access. If there were provably no paid downloads, only then set
+  `AURORA_VERIFIED_NO_PRIOR_PAID_DOWNLOADS=YES` instead. Keep both unset
+  until evidence exists. Unconfigured, unknown or unverified historical
+  status preserves access and does not present an offer.
+- On the exact signed candidate independently verify core use and data
+  export with StoreKit unavailable; a configured product's localized
+  prices in US and non-US storefronts, missing product, cancel, pending
+  and completion, verified purchase, restore after reinstall, refund,
+  and a verified previous paid-download customer (if applicable). Never
+  count this code or local policy tests as proof of a live purchase path.

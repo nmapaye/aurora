@@ -8,6 +8,7 @@ struct InsightsView: View {
     /// Pushed inside Your records: keeps the system bar (see `AppScreen`).
     var pushed = false
     @Environment(AppModel.self) private var model
+    @Environment(AdvancedInsightsStore.self) private var advancedInsights
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var range: InsightsRange = .default
     @State private var showDetails = false
@@ -28,11 +29,15 @@ struct InsightsView: View {
                 options: [(InsightsRange.week, "W", "Week"), (.twoWeeks, "2W", "Two weeks"), (.month, "M", "Month")],
                 selection: $range
             )
-            WideColumns {
-                intake(p)
-            } trailing: {
-                reaction(p)
-                details(p)
+            if advancedInsights.locked && range != .week {
+                AdvancedInsightsOffer()
+            } else {
+                WideColumns {
+                    intake(p)
+                } trailing: {
+                    reaction(p)
+                    details(p)
+                }
             }
         }
         .navigationDestination(isPresented: $showCaffeineHistory) { CaffeineHistoryView() }

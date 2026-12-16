@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>AuroraInsightsProductID</key>
+	<string>$(AURORA_INSIGHTS_PRODUCT_ID)</string>
+	<key>AuroraFirstFreeBuild</key>
+	<string>$(AURORA_FIRST_FREE_BUILD)</string>
+	<key>AuroraVerifiedNoPriorPaidDownloads</key>
+	<string>$(AURORA_VERIFIED_NO_PRIOR_PAID_DOWNLOADS)</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.nmapaye.aurora.assistant.refresh</string>
