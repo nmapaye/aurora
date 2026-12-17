@@ -99,10 +99,13 @@ jobs:
     if: github.event_name != 'workflow_dispatch' && needs.changes.outputs.relevant == 'true'
     name: ios-app (${{ matrix.device }})
     runs-on: macos-26
-    # Build, native tests and the full serial UI suite (about 30 minutes on
-    # a hosted runner per device) do not fit in an hour. 240 leaves room for
-    # the one soft-cancel rerun of a UI step (BUG-1d, see soft_cancel_rerun.py).
-    timeout-minutes: 240
+    # Build, the two 40-run repeats, the full serial UI suite and the
+    # Release smoke test took just under four hours on the iPhone once the
+    # serving workflow tests (about 40 minutes) joined the suite, and the
+    # 240-minute limit cut off the smoke test. 330 stays under GitHub's
+    # 360-minute job limit and leaves room for the one soft-cancel rerun of
+    # a UI step (BUG-1d, see soft_cancel_rerun.py).
+    timeout-minutes: 330
     strategy:
       fail-fast: false
       matrix:
