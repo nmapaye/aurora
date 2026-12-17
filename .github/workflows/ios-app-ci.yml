@@ -494,7 +494,7 @@ jobs:
             python3 .github/scripts/xcode-annotate.py "$log"
             # Launch and runner failures don't use the error: format; surface them
             # too, within the ten error annotations a step keeps.
-            grep -iE "failed to launch|timed out|launch timeout|crashed|lost connection|failed background assertion|signal [0-9]+" "$log" \
+            grep -iE "failed to launch|timed out|launch timeout|crashed|lost connection|failed background assertion|signal [0-9]+|unexpected exit" "$log" \
               | sort -u | head -6 | while IFS= read -r line; do echo "::error title=xcodebuild launch::${line//%/%25}"; done
           done
           exit $status
