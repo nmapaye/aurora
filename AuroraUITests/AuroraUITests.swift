@@ -709,15 +709,9 @@ final class AuroraUITests: XCTestCase {
             // and `frame` queries consumed the five-second readiness wait
             // on CI before XCTest could even attempt a focus tap.
             guard let snapshot = try? input.snapshot() else { return false }
-            let frame = snapshot.frame
-            guard frame.minX.isFinite, frame.minY.isFinite, !frame.isEmpty else { return false }
-            // isHittable fails the test outright ("Activation point invalid")
-            // when the field's centre is outside the window, as it is for a
-            // moment while the keyboard moves the composer (CI, Dec 2026).
-            // Treat that as not ready yet and check again.
-            guard let window = try? appWindow.snapshot(),
-                  window.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
-            return input.isHittable
+            // Don't re-resolve the element's changing AX activation point.
+            guard let window = try? appWindow.snapshot() else { return false }
+            return window.frame.composerTapOffset(for: snapshot.frame) != nil
         }
         var ownsFocus = false
         for _ in 0..<3 {
@@ -730,7 +724,10 @@ final class AuroraUITests: XCTestCase {
                 ownsFocus = true
                 break
             }
-            input.tap()
+            guard let window = try? appWindow.snapshot(),
+                  let field = try? input.snapshot(),
+                  let offset = window.frame.composerTapOffset(for: field.frame) else { continue }
+            appWindow.coordinate(withNormalizedOffset: offset).tap()
             if focusedInput.waitForExistence(timeout: 2) {
                 ownsFocus = true
                 break
@@ -797,6 +794,18 @@ final class AuroraUITests: XCTestCase {
         XCTAssertTrue(app.textFields["assistant-history-search"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["No matching records in this snapshot."].waitForExistence(timeout: 5))
     }
+    func testComposerTapOffsetRejectsInvalidSnapshots() {
+        let window = CGRect(x: 100, y: 200, width: 500, height: 400)
+        let field = CGRect(x: 320, y: 550, width: 60, height: 20)
+        let offset = window.composerTapOffset(for: field)
+        XCTAssertEqual(offset?.dx, 0.5)
+        XCTAssertEqual(offset?.dy, 0.9)
+        XCTAssertNil(window.composerTapOffset(for: .null))
+        XCTAssertNil(window.composerTapOffset(for: .zero))
+        XCTAssertNil(CGRect.infinite.composerTapOffset(for: field))
+        XCTAssertNil(window.composerTapOffset(for: field.offsetBy(dx: 0, dy: 60)))
+    }
+
     func testComposerQueryRejectsAnotherFieldsFocus() {
         finishSetup(); tapQuick("Log caffeine")
         let amount = app.textFields["assistant-dose-amount"]
@@ -1316,4 +1325,15 @@ final class AuroraUITests: XCTestCase {
         attachScreenshot("Static processing light")
     }
 
+}
+
+private extension CGRect {
+    func composerTapOffset(for field: CGRect) -> CGVector? {
+        guard !isInfinite, !field.isInfinite, !isEmpty, !field.isEmpty,
+              [minX, minY, width, height, field.midX, field.midY].allSatisfy(\.isFinite)
+        else { return nil }
+        let center = CGPoint(x: field.midX, y: field.midY)
+        guard contains(center) else { return nil }
+        return CGVector(dx: (center.x - minX) / width, dy: (center.y - minY) / height)
+    }
 }

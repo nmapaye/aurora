@@ -474,8 +474,10 @@ struct AssistantCardView: View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: Metrics.sm) {
                 Text(label).font(labelFont).foregroundStyle(labelColor)
+                    .fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 0)
                 Text(value).font(valueFont).monospacedDigit().multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             VStack(alignment: .leading, spacing: Metrics.xxs) {
                 Text(label).font(labelFont).foregroundStyle(labelColor)
