@@ -245,7 +245,10 @@ final class ServingWorkflowUITests: XCTestCase {
         XCTAssertEqual(searchField.value as? String, "Bang")
         XCTAssertTrue(self.label(containing: "0 entries").waitForExistence(timeout: 5))
         let emptyEspresso = self.label(containing: "No “Espresso” entries match “Bang”.")
-        XCTAssertTrue(emptyEspresso.waitForExistence(timeout: 5))
+        // At the largest text size the empty message can start below the
+        // fold, where the list hasn't drawn it yet. Scroll to it first.
+        revealInSheet(emptyEspresso)
+        XCTAssertTrue(emptyEspresso.exists)
         let clearFilters = app.buttons["history-empty-clear-filters"]
         XCTAssertTrue(clearFilters.exists)
         revealInSheet(clearFilters)
