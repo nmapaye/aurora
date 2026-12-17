@@ -12,14 +12,14 @@ final class AuroraUITests: XCTestCase {
     /// Health or calendar access, then finishes.
     private func finishSetup() {
         let skipStory = app.buttons["onboarding-skip-story"]
-        tapWhenReady(skipStory, timeout: 15)
+        tapStorySkipDuringFixtureSetup(skipStory)
         let skipAll = app.buttons["setup-skip-all"]
         // CI's iPad (run 47701184407) dropped this tap, so Skip to the end
         // never appeared. The story's Skip only shows on the story, so a
         // second tap can't skip anything else.
         if !skipAll.waitForExistence(timeout: 5), skipStory.exists {
             attachScreenshot("First Skip story tap was ignored")
-            tapWhenReady(skipStory)
+            tapStorySkipDuringFixtureSetup(skipStory)
         }
         tapWhenReady(skipAll)
         let finish = app.buttons["setup-finish"]
@@ -37,6 +37,30 @@ final class AuroraUITests: XCTestCase {
             tapWhenReady(finish)
         }
         XCTAssertTrue(app.textFields["assistant-composer"].waitForExistence(timeout: 10) || app.textViews["assistant-composer"].exists)
+    }
+    /// On CI, the first launch sometimes renders the 44-point Skip button,
+    /// but XCTest times out while computing its activation point. Use the
+    /// visible accessibility frame only for this known first-launch control.
+    private func tapStorySkipDuringFixtureSetup(_ button: XCUIElement) {
+        let timeout: TimeInterval = 15
+        XCTAssertTrue(button.waitForExistence(timeout: timeout), "Story Skip did not appear")
+        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: button)
+        if XCTWaiter.wait(for: [hittable], timeout: timeout) == .completed {
+            button.tap()
+            return
+        }
+
+        let window = app.windows.firstMatch
+        guard app.state == .runningForeground, app.alerts.count == 0,
+              XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count == 0,
+              let windowSnapshot = try? window.snapshot(),
+              let buttonSnapshot = try? button.snapshot(), buttonSnapshot.isEnabled,
+              let offset = windowSnapshot.frame.composerTapOffset(for: buttonSnapshot.frame) else {
+            XCTFail("Story Skip did not have a safe on-screen coordinate")
+            return
+        }
+        attachScreenshot("Story Skip activation-point fallback")
+        window.coordinate(withNormalizedOffset: offset).tap()
     }
     /// Kept for visual review; not an assertion.
     private func attachScreenshot(_ name: String) {
