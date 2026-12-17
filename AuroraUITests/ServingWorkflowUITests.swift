@@ -371,16 +371,16 @@ final class ServingWorkflowUITests: XCTestCase {
         let keyboard = app.keyboards.firstMatch
         guard keyboard.exists else { return }
         let searchButton = keyboard.buttons["Search"]
+        let hide = keyboard.buttons["Hide keyboard"]
         if searchButton.exists && searchButton.isHittable {
             searchButton.tap()
+        } else if hide.exists && hide.isHittable {
+            hide.tap()
         } else {
-            let window = app.windows.firstMatch
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).press(
-                forDuration: 0.05,
-                thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)),
-                withVelocity: .slow,
-                thenHoldForDuration: 0.05
-            )
+            // A downward drag from near the top could pull the history sheet
+            // closed, which removed the search field on 3af88e9. Leave the
+            // keyboard up instead: revealInSheet keeps targets above it.
+            return
         }
         _ = keyboard.waitForNonExistence(timeout: 5)
     }
