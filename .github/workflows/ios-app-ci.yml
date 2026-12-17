@@ -345,6 +345,9 @@ jobs:
             [ -f "$log" ] || continue
             echo "== $log"
             grep -E "error:|Test [Cc]ase '.*' failed|Test Suite '.*' failed|✘|\*\* .* \*\*|Executed" "$log" | head -200
+            # A restart names no test; print the test that was running before it.
+            grep -E "Test Case '.*' started|Restarting after unexpected exit|Early unexpected exit|Test crashed" "$log" \
+              | grep -B1 -E "Restarting after|Early unexpected|Test crashed" | head -20
             echo "Iterations run: $(grep -cE "Test Case '.*testLongCardArrivesShowingItsStart\]' (passed|failed)" "$log")"
             python3 .github/scripts/xcode-annotate.py "$log"
           done
@@ -393,6 +396,9 @@ jobs:
             [ -f "$log" ] || continue
             echo "== $log"
             grep -E "error:|Test [Cc]ase '.*' failed|Test Suite '.*' failed|✘|\*\* .* \*\*|Executed" "$log" | head -200
+            # A restart names no test; print the test that was running before it.
+            grep -E "Test Case '.*' started|Restarting after unexpected exit|Early unexpected exit|Test crashed" "$log" \
+              | grep -B1 -E "Restarting after|Early unexpected|Test crashed" | head -20
             for t in testBriefingAndReminderCards testTrendsSwitchSignalsAndRange; do
               echo "Iterations run ($t): $(grep -cE "Test Case '.*$t\]' (passed|failed)" "$log")"
             done
@@ -494,6 +500,9 @@ jobs:
             [ -f "$log" ] || continue
             echo "== $log"
             grep -E "error:|warning: .*/Aurora|Test [Cc]ase '.*' failed|Test Suite '.*' failed|✘|\*\* .* \*\*|Executed" "$log" | head -400
+            # A restart names no test; print the test that was running before it.
+            grep -E "Test Case '.*' started|Restarting after unexpected exit|Early unexpected exit|Test crashed" "$log" \
+              | grep -B1 -E "Restarting after|Early unexpected|Test crashed" | head -20
             python3 .github/scripts/xcode-annotate.py "$log"
             # Launch and runner failures don't use the error: format; surface them
             # too, within the ten error annotations a step keeps.
