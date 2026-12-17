@@ -1255,6 +1255,10 @@ final class AuroraUITests: XCTestCase {
         dragConversation(toward: save, until: saveReachable)
         XCTAssertTrue(saveReachable(), "Save \(save.frame)")
         save.tap()
+        // The draft names no drink, so Save asks for a check first.
+        let confirm = app.alerts.buttons["Save 80 mg"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
         // The receipt's start is revealed, though it was far below.
         let undo = app.buttons["assistant-undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
