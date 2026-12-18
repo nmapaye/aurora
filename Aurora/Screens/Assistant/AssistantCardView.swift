@@ -558,10 +558,12 @@ struct AssistantCardView: View {
     /// size no longer fits both on a line.
     private func valueRow(_ label: String, _ value: String, labelFont: Font = Typography.label, labelColor: Color = Palette.textSecondary, valueFont: Font = Typography.value) -> some View {
         ViewThatFits(in: .horizontal) {
+            // Fixed widths: ViewThatFits chooses this row only when both texts
+            // fit whole, so a value just past the width never gets cut off.
             HStack(alignment: .firstTextBaseline, spacing: Metrics.sm) {
-                Text(label).font(labelFont).foregroundStyle(labelColor)
+                Text(label).font(labelFont).foregroundStyle(labelColor).fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 0)
-                Text(value).font(valueFont).monospacedDigit().multilineTextAlignment(.trailing)
+                Text(value).font(valueFont).monospacedDigit().multilineTextAlignment(.trailing).fixedSize(horizontal: true, vertical: false)
             }
             VStack(alignment: .leading, spacing: Metrics.xxs) {
                 Text(label).font(labelFont).foregroundStyle(labelColor)

@@ -526,6 +526,9 @@ final class AuroraUITests: XCTestCase {
                 }
                 attachScreenshot(isXXXL ? "Gallery calendar grouped XXXL" : "Gallery calendar grouped")
                 if !isXXXL {
+                    // Framing the Move menu can scroll the event under the navigation bar.
+                    let middle = app.windows.firstMatch.frame.midY
+                    for _ in 0..<4 where !dentist.isHittable && dentist.frame.minY < middle { app.swipeDown() }
                     tapWhenReady(dentist)
                     XCTAssertTrue(app.navigationBars["Event Details"].waitForExistence(timeout: 5))
                     attachScreenshot("Gallery calendar event details")
