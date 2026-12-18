@@ -584,6 +584,13 @@ jobs:
           echo "Release device Info.plist has no NSAppTransportSecurity."
           python3 .github/scripts/verify_beta_scope.py "$device"
 
+      # A restart after an unexpected exit names no cause; the simulator's
+      # crash reports for the app and the test runner do.
+      - name: Crash reports
+        if: always()
+        continue-on-error: true
+        run: python3 .github/scripts/print_crash_reports.py
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
