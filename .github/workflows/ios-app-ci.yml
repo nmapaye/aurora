@@ -473,13 +473,17 @@ jobs:
       # rest of the suite's results; not after a failed build.
       # verify_xcresult rejects skips, so suites that don't belong in this
       # run are left out instead: UI review captures run only on request,
-      # and the accessibility audit runs on iPhone only.
+      # and the accessibility audit and serving workflow run on iPhone only.
       - name: Test
         if: success() || steps.repeat.outcome == 'failure' || steps.repeat-typed.outcome == 'failure'
         run: |
           set +e
           skip=(-skip-testing:AuroraUITests/UIReviewCaptureUITests)
-          if [ "${{ matrix.device }}" = "iPad" ]; then skip+=(-skip-testing:AuroraUITests/AccessibilityAuditUITests); fi
+          # ServingWorkflowUITests targets iPhone and skips itself on iPad,
+          # and a skip fails verify_xcresult, so leave it out of the iPad run.
+          if [ "${{ matrix.device }}" = "iPad" ]; then
+            skip+=(-skip-testing:AuroraUITests/AccessibilityAuditUITests -skip-testing:AuroraUITests/ServingWorkflowUITests)
+          fi
           date +%s > build/test.started
           # One in-job rerun only for a backboardd soft cancel (BUG-1d).
           python3 .github/scripts/soft_cancel_rerun.py run \
