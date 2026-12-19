@@ -7,12 +7,24 @@ always reachable. macOS writes simulator crash reports for the app and the
 runner to ~/Library/Logs/DiagnosticReports as .ips files: a JSON header line
 followed by a JSON body. This prints each matching report's process,
 exception and the faulting thread's top frames.
+
+The simulator itself can also stop mid-run: the next step then reports
+"device is not booted". Reports from the simulator's own services are
+printed too, and with --udid the CoreSimulator log lines about that device
+or a shutdown, so a run that loses its simulator says why.
 """
 import json
 import pathlib
+import re
 import sys
 
-NAMES = ("Aurora", "XCTRunner", "AuroraUITests-Runner")
+NAMES = ("Aurora", "XCTRunner", "AuroraUITests-Runner",
+         # The simulator's own services; one of these dying stops the device.
+         "launchd_sim", "CoreSimulatorService", "SimulatorTrampoline", "SpringBoard",
+         "backboardd", "Simulator", "com.apple.CoreSimulator")
+SIM_LOG = "~/Library/Logs/CoreSimulator/CoreSimulator.log"
+SIM_EVENTS = re.compile(r"shut ?down|shutting down|terminat|crash|died|exited|watchdog|jetsam|not booted", re.I)
+MAX_SIM_LINES = 60
 MAX_FRAMES = 25
 
 
@@ -46,12 +58,33 @@ def summarize(path: pathlib.Path) -> str:
     return "\n".join(lines)
 
 
+def simulator_events(log: pathlib.Path, udid: str) -> list:
+    """CoreSimulator log lines about the device or a shutdown, newest last."""
+    if not log.exists():
+        return [f"{log}: not found"]
+    lines = log.read_text(errors="replace").splitlines()
+    picked = [line for line in lines if (udid and udid in line) or SIM_EVENTS.search(line)]
+    return picked[-MAX_SIM_LINES:]
+
+
 def main(argv: list) -> int:
-    folder = pathlib.Path(argv[1] if len(argv) > 1 else "~/Library/Logs/DiagnosticReports").expanduser()
+    args = list(argv[1:])
+    udid = ""
+    if "--udid" in args:
+        at = args.index("--udid")
+        udid = args[at + 1] if at + 1 < len(args) else ""
+        del args[at:at + 2]
+    folder = pathlib.Path(args[0] if args else "~/Library/Logs/DiagnosticReports").expanduser()
     reports = sorted(p for p in folder.glob("*.ips") if p.name.startswith(NAMES))
     print(f"{len(reports)} crash report(s) for {', '.join(NAMES)} in {folder}")
     for path in reports:
         print(summarize(path))
+    if udid:
+        log = pathlib.Path(args[1] if len(args) > 1 else SIM_LOG).expanduser()
+        events = simulator_events(log, udid)
+        print(f"== CoreSimulator log: {len(events)} line(s) about {udid} or a shutdown")
+        for line in events:
+            print(line[:400])
     return 0
 
 

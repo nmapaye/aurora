@@ -589,7 +589,7 @@ jobs:
       - name: Crash reports
         if: always()
         continue-on-error: true
-        run: python3 .github/scripts/print_crash_reports.py
+        run: python3 .github/scripts/print_crash_reports.py --udid "${{ steps.sim.outputs.udid }}"
 
       - name: Upload logs
         if: always()
