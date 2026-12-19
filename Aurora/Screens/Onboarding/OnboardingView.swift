@@ -54,7 +54,7 @@ struct StoryScenesView: View {
                     // the button itself (and its accessibility frame) is a
                     // full touch target, not just the text (BUG-1d).
                     Button(action: onFinish) {
-                        Text("Skip")
+                        Text("Skip intro")
                             .font(.body.weight(.medium))
                             .frame(minWidth: Metrics.minimumTouchTarget, minHeight: Metrics.minimumTouchTarget)
                             .contentShape(Rectangle())

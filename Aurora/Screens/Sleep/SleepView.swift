@@ -253,6 +253,7 @@ struct SleepEntrySheet: View {
     @State var draft = ManualSleep.Entry()
     @State var loaded = false
     @State var confirmDelete = false
+    @State private var checkingTime = false
 
     private var isEditing: Bool {
         if case .edit = mode { return true }
@@ -264,11 +265,18 @@ struct SleepEntrySheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Choose the local start and end time for this sleep session.")
+                    Picker("Sleep type", selection: $draft.type) {
+                        Text("Sleep").tag(SleepType.sleep)
+                        Text("Nap").tag(SleepType.nap)
+                    }.pickerStyle(.segmented)
+                    Text(draft.type == .nap ? "Alertness can dip briefly after waking." : "Use local times. For overnight sleep, start on the day you went to bed.")
                         .font(.footnote)
                         .foregroundStyle(Palette.textSecondary)
                     time("Start", key: \.start, id: "start")
                     time("End", key: \.end, id: "end")
+                    if let times = draft.draft, times.end > times.start {
+                        LabeledContent("Duration", value: formatHoursMinutes(durationMs: times.end - times.start))
+                    }
                     TextField("Optional note", text: $draft.note, axis: .vertical)
                         .accessibilityLabel("Sleep note")
                 }
@@ -294,12 +302,16 @@ struct SleepEntrySheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        guard let saved = draft.draft else { return }
-                        onSave(saved)
-                        dismiss()
+                        if draft.needsTimeCheck { checkingTime = true } else { save() }
                     }
                     .disabled(validation != .valid)
                 }
+            }
+            .alert("Check this long sleep", isPresented: $checkingTime) {
+                Button("Edit times", role: .cancel) {}
+                Button("Save anyway") { save() }
+            } message: {
+                Text("This is over 16 hours. Check both dates and AM or PM.")
             }
             .alert("Delete This Sleep Session?", isPresented: $confirmDelete) {
                 Button("Delete", role: .destructive) {
@@ -315,9 +327,15 @@ struct SleepEntrySheet: View {
             loaded = true
             switch mode {
             case .new: draft = AssistantPlanner.usualNight(model.state.sleeps, now: AppModel.currentMillis(), clock: model.clock).map(ManualSleep.Entry.init) ?? ManualSleep.Entry()
-            case .edit(let session): draft = ManualSleep.Entry(start: session.start, end: session.end, note: session.note ?? "")
+            case .edit(let session): draft = ManualSleep.Entry(start: session.start, end: session.end, note: session.note ?? "", type: session.type)
             }
         }
+    }
+
+    private func save() {
+        guard let saved = draft.draft, draft.validate(now: AppModel.currentMillis()) == .valid else { return }
+        onSave(saved)
+        dismiss()
     }
 
     /// A time once added; until then a button that adds it at the current

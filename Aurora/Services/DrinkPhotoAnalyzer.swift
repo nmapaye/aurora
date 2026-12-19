@@ -1,5 +1,6 @@
 import AuroraCore
 import Foundation
+import ImageIO
 import UIKit
 import Vision
 #if canImport(FoundationModels)
@@ -7,27 +8,71 @@ import FoundationModels
 #endif
 
 /// Reads one drink photo with Apple's on-device frameworks only:
-/// - Vision text recognition (label words and container size),
-/// - Vision barcode detection (exact UPC/EAN database lookup),
-/// - Vision image classification (drink kind),
-/// - on iOS 27, Apple's on-device Foundation Model looking at the image
-///   (drink and brand words only; `SystemLanguageModel.default`).
+/// - Vision barcode detection (exact UPC/EAN database lookup, early exit),
+/// - Vision text recognition (fast pass with high-confidence early exit, accurate fallback),
+/// - Vision image classification (drink kind and non-drink early exit),
+/// - on iOS 27, Apple's on-device Foundation Model looking at a downscaled
+///   image with a bounded timeout (drink and brand words only; `SystemLanguageModel.default`).
 /// The model path compiles only with the iOS 27 SDK (Swift 6.4); older
 /// toolchains build Vision-only. No network request, no cloud or Private
-/// Cloud Compute model, no third-party model. The image stays in memory and is dropped when the sheet closes.
+/// Cloud Compute model, no third-party model. The image stays in memory and is
+/// dropped when the sheet closes; the dedup cache stores only SHA-256 digests
+/// and text/barcode observations, never pixels or files.
 /// Nothing here produces a caffeine amount: that comes from the bundled
 /// database after the person confirms.
 enum DrinkPhotoAnalyzer {
+    static let dedupCache = DrinkPhotoDedupCache(capacity: DrinkPhotoPipelinePolicy.default.dedupCacheCapacity)
+
+    static func clearCache() async {
+        await dedupCache.clear()
+    }
+
     static func analyze(_ image: UIImage) async -> DrinkPhotoObservation {
-        guard let cgImage = upright(image) else { return .init() }
-        async let read = Task.detached(priority: .userInitiated) { vision(cgImage) }.value
-        async let words = modelWords(cgImage)
-        var observation = await read
-        if let (drink, brand) = await words {
-            observation.modelDrink = drink
-            observation.modelBrand = brand
+        await analyze(image, db: CaffeineDatabase.bundled)
+    }
+
+    static func analyze(_ image: UIImage, db: CaffeineDatabase?) async -> DrinkPhotoObservation {
+        if let cgImage = image.cgImage {
+            return await run(
+                input: .cgImage(cgImage, orientation: cgOrientation(image.imageOrientation)),
+                db: db
+            )
         }
-        return observation
+        guard let cgImage = upright(image) else { return .init() }
+        return await run(input: .cgImage(cgImage, orientation: .up), db: db)
+    }
+
+    static func analyze(imageData: Data, db: CaffeineDatabase?) async -> DrinkPhotoObservation {
+        await run(input: .imageData(imageData), db: db)
+    }
+
+    private static func run(input: DrinkPhotoRawInput, db: CaffeineDatabase?) async -> DrinkPhotoObservation {
+        guard let db else { return .init() }
+        let backends = DrinkPhotoVisionBackend.makeBackends { cgImage, _ in
+            await modelWords(cgImage)
+        }
+        let outcome = await DrinkPhotoPipeline.analyze(
+            input,
+            db: db,
+            policy: .default,
+            cache: dedupCache,
+            backends: backends
+        )
+        return outcome.observation
+    }
+
+    private static func cgOrientation(_ orientation: UIImage.Orientation) -> CGImagePropertyOrientation {
+        switch orientation {
+        case .up: return .up
+        case .down: return .down
+        case .left: return .left
+        case .right: return .right
+        case .upMirrored: return .upMirrored
+        case .downMirrored: return .downMirrored
+        case .leftMirrored: return .leftMirrored
+        case .rightMirrored: return .rightMirrored
+        @unknown default: return .up
+        }
     }
 
     /// Drink and brand words from Apple's on-device model, or nil when the
@@ -68,7 +113,7 @@ enum DrinkPhotoAnalyzer {
 
     /// Redraws in .up orientation so Vision sees what the
     /// person saw, and caps the size so analysis stays quick.
-    static func upright(_ image: UIImage, maxSide: CGFloat = 2048) -> CGImage? {
+    static func upright(_ image: UIImage, maxSide: CGFloat = CGFloat(DrinkPhotoPipelinePolicy.default.maxNormalizationSide)) -> CGImage? {
         let scale = min(1, maxSide / max(image.size.width, image.size.height, 1))
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         let format = UIGraphicsImageRendererFormat()
@@ -79,22 +124,7 @@ enum DrinkPhotoAnalyzer {
     }
 
     nonisolated static func vision(_ image: CGImage) -> DrinkPhotoObservation {
-        let text = VNRecognizeTextRequest()
-        text.recognitionLevel = .accurate
-        text.usesLanguageCorrection = true
-        text.recognitionLanguages = ["en-US"]
-        let barcodes = VNDetectBarcodesRequest()
-        barcodes.symbologies = [.ean13, .ean8, .upce, .itf14]
-        let classify = VNClassifyImageRequest()
-        let handler = VNImageRequestHandler(cgImage: image, orientation: .up, options: [:])
-        try? handler.perform([text, barcodes, classify])
-        let lines = (text.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-        let codes = (barcodes.results ?? []).compactMap(\.payloadStringValue)
-        var labels: [String: Double] = [:]
-        for result in (classify.results ?? []) where result.confidence >= 0.3 {
-            labels[result.identifier] = Double(result.confidence)
-        }
-        return DrinkPhotoObservation(recognizedText: lines, barcodes: codes, labels: labels)
+        (try? DrinkPhotoVisionBackend.visionBaselineMonolithic(image)) ?? DrinkPhotoObservation()
     }
 }
 

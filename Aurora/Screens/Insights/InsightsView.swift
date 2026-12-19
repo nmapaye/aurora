@@ -78,12 +78,15 @@ struct InsightsView: View {
                 accessibilitySummary: p.accessibilitySummary,
                 emptyMessage: "No caffeine recorded in this range."
             )
-            Text(p.trend.text)
-                .font(.footnote)
-                .foregroundStyle(Palette.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if case .compared(_, _, _, _, _, let detail) = p.trend {
-                Text(detail).font(.caption).foregroundStyle(Palette.textSecondary)
+            if case .compared(_, _, _, _, let text, let detail) = p.trend {
+                Text(text)
+                    .font(.footnote)
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

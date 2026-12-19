@@ -8,7 +8,7 @@ import Testing
     private func root() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
     private func calendars() -> CalendarService { CalendarService(providers: [], defaults: UserDefaults(suiteName: UUID().uuidString)!) }
     private func app(_ directory: URL) -> AppModel {
-        let app = AppModel(makeStore: { StateStore(directory: directory) }, legacy: { nil })
+        let app = AppModel(reminders: ReminderService(backend: DailyReminderSyncTests.ScriptedBackend()), makeStore: { StateStore(directory: directory) }, legacy: { nil })
         app.load(); return app
     }
     @Test func migrationRetainsExactSourceAndVerifiesMessages() throws {
@@ -48,6 +48,27 @@ import Testing
         #expect(assistant.conversation.messages.allSatisfy { $0.card?.capturedAt == 123 })
         #expect(assistant.activeCards.isEmpty && assistant.pendingDraft == nil && assistant.pendingSleep == nil)
     }
+    @Test func openingSleepExpiresAnEmptyDrinkWithBothMissingValues() async throws {
+        let directory = root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = app(directory)
+        let assistant = AssistantModel(calendars: calendars())
+        await assistant.handle(.logCaffeine, input: "Log caffeine", app: app)
+        let drinkID = try #require(assistant.pendingMessageID)
+        await assistant.handle(.logSleep, input: "Log sleep", app: app)
+        let sleepID = try #require(assistant.pendingMessageID)
+        let messages = assistant.conversation.messages
+        let drink = try #require(messages.first { $0.id == drinkID }?.card)
+        let sleep = try #require(messages.first { $0.id == sleepID }?.card)
+        #expect(drink.kind == .caffeineDraft && drink.state == .expired)
+        #expect(drink.metrics.first { $0.id == "amount" }?.value == "Not specified")
+        #expect(drink.metrics.first { $0.id == "source" }?.value == "Not specified")
+        #expect(sleep.kind == .sleepDraft && sleep.state == .ready)
+        #expect(sleep.metrics.filter(\.missing).map(\.id) == ["start", "end"])
+        #expect(assistant.pendingDraft == nil && assistant.pendingSleep == ManualSleep.Entry())
+        #expect(app.state.doses.isEmpty && app.state.sleeps.isEmpty)
+    }
+
     /// Typing in an open draft changes only the draft; its card is written
     /// when the app goes inactive and when the draft closes.
     @Test func draftEditsReachTheCardOnlyWhenCapturedOrClosed() async throws {

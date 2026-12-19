@@ -6,15 +6,17 @@ and review selected commitments. It does not diagnose fatigue, make medical or
 health claims, or act as an unrestricted general assistant.
 
 Conversation contains finite native cards. Logging is low-friction and reversible,
-and every log can be undone exactly. A drink saves at once, with Undo for that
-entry, only from the Log tab: a Quick Add chip, or a manual entry saved from its
-entry sheet. In the conversation, the entry card's drink chips only fill the
-draft, and "Actually …" only edits the open draft (or an open follow-up
-question's drink); nothing is saved until Save.
-Anything an on-device model inferred, every photo-derived entry, typed requests
-in the conversation, a drink follow-up's "Log It", and the Log Drink and Review
-Drink shortcuts open a confirm card and save only on Save. When the path isn't
-certain, Aurora asks for confirmation. Sleep logs may still use a confirm card.
+and each new drink has its own Undo. Send a single recognized drink such as
+“1 coffee” to log it immediately. A receipt states the amount and assumed
+serving, with controls to edit the drink or time. If Aurora needs the variety,
+size or time, it asks before writing. Unnamed manual amounts and entries of
+400 mg or more get a typo check. This is a transcription check only.
+
+Log tab Quick Add saves directly. Drink chips inside an editor fill its fields.
+Photo and model proposals, repeat prompts, follow-up questions and shortcuts
+still require Save. A manual sleep entry distinguishes a nap from overnight
+sleep and checks dates before saving a span over 16 hours. A reaction test
+needs a valid tap to earn a score and count toward the baseline.
 Calendar changes require fresh explicit
 approval. Historical cards are snapshots with Refresh. A day with no record is
 "No record", never 0. Sample Data is labeled and read-only. Health records are

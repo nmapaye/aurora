@@ -25,6 +25,7 @@ import Testing
         model = AppModel(
             clock: LocalClock(timeZone: TimeZone(identifier: "America/Los_Angeles")!),
             health: health,
+            reminders: ReminderService(backend: DailyReminderSyncTests.ScriptedBackend()),
             makeStore: { StateStore(directory: directory) },
             legacy: { LegacyImport(documents: docs) }
         )
@@ -125,6 +126,7 @@ import Testing
 
     // On-device proposal: never saved without Save.
     @Test func onDeviceProposalWritesNothingUntilSave() async throws {
+        assistant.savePolicySetting = .confirm
         let kept = keptEntry()
         assistant.extractLocalDrink = { _ in LocalDrinkUnderstanding.Evidence(route: "log", drink: "tea", amount: "80 mg", time: "now") }
         assistant.send("I had 80 mg tea now", app: model)

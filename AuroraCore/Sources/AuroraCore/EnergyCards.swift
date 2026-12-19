@@ -70,7 +70,7 @@ public struct EnergySnapshot: Codable, Equatable, Sendable {
     /// Extended caffeine timeline and bedtime estimate. Present on the 24-hour card only.
     public var caffeineTimeline: CaffeineTimeline? = nil
 
-    public static func capture(state: AppState, now: Millis, clock: LocalClock, includeProjection: Bool) -> EnergySnapshot {
+    public static func capture(state: AppState, now: Millis, clock: LocalClock, includeProjection: Bool, includeCaffeineTimeline: Bool = true) -> EnergySnapshot {
         let inputs = EstimateInputs(prefs: state.prefs, clock: clock)
         let known = EnergyProjection.knownRecords(doses: state.doses, sleeps: state.sleeps, at: now)
         // One input set for the headline, evidence, observations and the
@@ -78,7 +78,7 @@ public struct EnergySnapshot: Codable, Equatable, Sendable {
         // is only given these records.
         let estimate = EnergyEstimate.capture(at: now, doses: known.doses, sleeps: known.sleeps, inputs: inputs)
         let projection = includeProjection ? EnergyProjection.build(now: now, doses: state.doses, sleeps: state.sleeps, inputs: inputs) : nil
-        let caffeineTimeline = includeProjection ? CaffeineTimeline.build(state: state, now: now, clock: clock) : nil
+        let caffeineTimeline = includeProjection && includeCaffeineTimeline ? CaffeineTimeline.build(state: state, now: now, clock: clock) : nil
         let windowStart = projection?.points.first?.t ?? now - dayMs
         let caffeine = known.doses.filter { $0.timestamp >= windowStart }.map {
             EnergyObservation(id: $0.id, kind: .caffeine, source: .of(doseID: $0.id), start: $0.timestamp, end: $0.timestamp, mg: $0.mg)
@@ -94,7 +94,7 @@ public struct EnergySnapshot: Codable, Equatable, Sendable {
             observations: (caffeine + sleep).sorted { ($0.start, $0.id) < ($1.start, $1.id) },
             checkIns: state.energyCheckIns.filter { $0.recordedAt >= windowStart && $0.recordedAt <= now }
                 .sorted { ($0.recordedAt, $0.id) > ($1.recordedAt, $1.id) },
-            reactions: state.vigilanceSessions.filter { $0.completedAt >= windowStart && $0.completedAt <= now }
+            reactions: state.vigilanceSessions.filter { $0.validReactionCount > 0 && $0.completedAt >= windowStart && $0.completedAt <= now }
                 .sorted { ($0.completedAt, $0.id) > ($1.completedAt, $1.id) }
                 .map { EnergyReaction(id: $0.id, completedAt: $0.completedAt, score: $0.score, rating: $0.rating.rawValue, sample: RecordID.isSample($0.id), protocolVersion: $0.protocolVersion, displayLabel: $0.displayLabel) },
             outlook: EnergyOutlook.make(state: state, now: now, clock: clock),

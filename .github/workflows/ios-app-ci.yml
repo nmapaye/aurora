@@ -99,10 +99,13 @@ jobs:
     if: github.event_name != 'workflow_dispatch' && needs.changes.outputs.relevant == 'true'
     name: ios-app (${{ matrix.device }})
     runs-on: macos-26
-    # Build, native tests and the full serial UI suite (about 30 minutes on
-    # a hosted runner per device) do not fit in an hour. 240 leaves room for
-    # the one soft-cancel rerun of a UI step (BUG-1d, see soft_cancel_rerun.py).
-    timeout-minutes: 240
+    # Build, the two 40-run repeats, the full serial UI suite and the
+    # Release smoke test took just under four hours on the iPhone once the
+    # serving workflow tests (about 40 minutes) joined the suite, and the
+    # 240-minute limit cut off the smoke test. 330 stays under GitHub's
+    # 360-minute job limit and leaves room for the one soft-cancel rerun of
+    # a UI step (BUG-1d, see soft_cancel_rerun.py).
+    timeout-minutes: 330
     strategy:
       fail-fast: false
       matrix:
@@ -342,6 +345,9 @@ jobs:
             [ -f "$log" ] || continue
             echo "== $log"
             grep -E "error:|Test [Cc]ase '.*' failed|Test Suite '.*' failed|✘|\*\* .* \*\*|Executed" "$log" | head -200
+            # A restart names no test; print the test that was running before it.
+            grep -E "Test Case '.*' started|Restarting after unexpected exit|Early unexpected exit|Test crashed" "$log" \
+              | grep -B1 -E "Restarting after|Early unexpected|Test crashed" | head -20
             echo "Iterations run: $(grep -cE "Test Case '.*testLongCardArrivesShowingItsStart\]' (passed|failed)" "$log")"
             python3 .github/scripts/xcode-annotate.py "$log"
           done
@@ -390,6 +396,9 @@ jobs:
             [ -f "$log" ] || continue
             echo "== $log"
             grep -E "error:|Test [Cc]ase '.*' failed|Test Suite '.*' failed|✘|\*\* .* \*\*|Executed" "$log" | head -200
+            # A restart names no test; print the test that was running before it.
+            grep -E "Test Case '.*' started|Restarting after unexpected exit|Early unexpected exit|Test crashed" "$log" \
+              | grep -B1 -E "Restarting after|Early unexpected|Test crashed" | head -20
             for t in testBriefingAndReminderCards testTrendsSwitchSignalsAndRange; do
               echo "Iterations run ($t): $(grep -cE "Test Case '.*$t\]' (passed|failed)" "$log")"
             done
@@ -464,13 +473,17 @@ jobs:
       # rest of the suite's results; not after a failed build.
       # verify_xcresult rejects skips, so suites that don't belong in this
       # run are left out instead: UI review captures run only on request,
-      # and the accessibility audit runs on iPhone only.
+      # and the accessibility audit and serving workflow run on iPhone only.
       - name: Test
         if: success() || steps.repeat.outcome == 'failure' || steps.repeat-typed.outcome == 'failure'
         run: |
           set +e
           skip=(-skip-testing:AuroraUITests/UIReviewCaptureUITests)
-          if [ "${{ matrix.device }}" = "iPad" ]; then skip+=(-skip-testing:AuroraUITests/AccessibilityAuditUITests); fi
+          # ServingWorkflowUITests targets iPhone and skips itself on iPad,
+          # and a skip fails verify_xcresult, so leave it out of the iPad run.
+          if [ "${{ matrix.device }}" = "iPad" ]; then
+            skip+=(-skip-testing:AuroraUITests/AccessibilityAuditUITests -skip-testing:AuroraUITests/ServingWorkflowUITests)
+          fi
           date +%s > build/test.started
           # One in-job rerun only for a backboardd soft cancel (BUG-1d).
           python3 .github/scripts/soft_cancel_rerun.py run \
@@ -491,10 +504,13 @@ jobs:
             [ -f "$log" ] || continue
             echo "== $log"
             grep -E "error:|warning: .*/Aurora|Test [Cc]ase '.*' failed|Test Suite '.*' failed|✘|\*\* .* \*\*|Executed" "$log" | head -400
+            # A restart names no test; print the test that was running before it.
+            grep -E "Test Case '.*' started|Restarting after unexpected exit|Early unexpected exit|Test crashed" "$log" \
+              | grep -B1 -E "Restarting after|Early unexpected|Test crashed" | head -20
             python3 .github/scripts/xcode-annotate.py "$log"
             # Launch and runner failures don't use the error: format; surface them
             # too, within the ten error annotations a step keeps.
-            grep -iE "failed to launch|timed out|launch timeout|crashed|lost connection|failed background assertion|signal [0-9]+" "$log" \
+            grep -iE "failed to launch|timed out|launch timeout|crashed|lost connection|failed background assertion|signal [0-9]+|unexpected exit" "$log" \
               | sort -u | head -6 | while IFS= read -r line; do echo "::error title=xcodebuild launch::${line//%/%25}"; done
           done
           exit $status
@@ -567,6 +583,13 @@ jobs:
           fi
           echo "Release device Info.plist has no NSAppTransportSecurity."
           python3 .github/scripts/verify_beta_scope.py "$device"
+
+      # A restart after an unexpected exit names no cause; the simulator's
+      # crash reports for the app and the test runner do.
+      - name: Crash reports
+        if: always()
+        continue-on-error: true
+        run: python3 .github/scripts/print_crash_reports.py
 
       - name: Upload logs
         if: always()

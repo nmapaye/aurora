@@ -3,11 +3,8 @@ import Foundation
 import Testing
 @testable import Aurora
 
-/// The save switch, both settings (CPO, Nov 16). Confirm (default): 0 doses
-/// and no Health sample before Save. Instant: exactly one dose and its
-/// Health sample, and Undo removes exactly that entry and deletes only its
-/// sample. Only fully specified typed entries and exact repeat-drink copies
-/// are instant; defaults, database amounts and shortcuts always confirm.
+/// One dose and one authorized Health action per save. Exercise both
+/// deterministic logging and the paths that must wait for confirmation.
 @MainActor
 @Suite struct SavePolicyAppTests {
     let root: URL
@@ -23,6 +20,7 @@ import Testing
         model = AppModel(
             clock: LocalClock(timeZone: TimeZone(identifier: "America/Los_Angeles")!),
             health: health,
+            reminders: ReminderService(backend: DailyReminderSyncTests.ScriptedBackend()),
             makeStore: { StateStore(directory: directory) },
             legacy: { LegacyImport(documents: docs) }
         )
@@ -64,11 +62,106 @@ import Testing
         #expect(health.deletedSyncIdentifiers == [own(dose)])
     }
 
-    @Test func defaultSettingIsConfirm() { #expect(assistant.savePolicySetting == .confirm) }
+    @Test func defaultSavesTypedDrinks() { #expect(assistant.savePolicySetting == .typedDrinks) }
+
+    @Test(arguments: ["1 coffee", "coffee", "energy drink", "I had an espresso", "8oz coffee", "espresso 64mg"])
+    func singleDrinkSavesAndUndoes(_ drink: String) async throws {
+        assistant.send(drink, app: model)
+        try await expectInstantThenUndo()
+    }
+
+    @Test func noSilentWriteForUncertainAmounts() async {
+        for input in ["coffee 500mg", "coffee 5000mg", "coffee 0mg", "coffee -20mg", "coffee 1.5mg", "2 coffees", "coffee?", "no coffee", "Starbucks venti", "a big one"] {
+            assistant.send(input, app: model)
+            #expect(model.state.doses.isEmpty, "\(input)")
+        }
+        await expectNothingWritten()
+    }
+
+    @Test func restoresUnfinishedDrinkWithoutSaving() async throws {
+        assistant.send("Log caffeine", app: model)
+        await assistant.waitForCurrentRequest()
+        assistant.updateDrink { $0.source = "Latte"; $0.mg = "092" }
+        let id = try #require(assistant.pendingMessageID)
+        let directory = root.appendingPathComponent("Support/Aurora", isDirectory: true)
+        let recovery = directory.appendingPathComponent(ConversationStore.draftFile)
+        #expect(FileManager.default.fileExists(atPath: recovery.path))
+        let other = AssistantModel(calendars: CalendarService(providers: [], defaults: UserDefaults(suiteName: UUID().uuidString)!),
+                                   makeStore: { ConversationStore(directory: directory) })
+        await other.start(app: model)
+        #expect(other.pendingDraft == nil)
+        other.resumeDrink(id, app: model)
+        #expect(other.pendingDraft?.source == "Latte" && other.pendingDraft?.mg == "092")
+        await expectNothingWritten()
+        other.saveDose(app: model)
+        #expect(!FileManager.default.fileExists(atPath: recovery.path))
+        #expect(model.state.doses.map(\.mg) == [92])
+        #expect(!other.conversation.messages.contains { $0.id == id })
+    }
+
+    @Test func manualNameAloneLogsOnceOnSubmit() async throws {
+        await assistant.handle(.logCaffeine, input: "Log caffeine", app: model)
+        assistant.updateDrink { $0.source = "12oz coffee" }
+        #expect(assistant.submitNamedDrink(app: model))
+        #expect(!assistant.submitNamedDrink(app: model))
+        #expect(model.state.doses.map(\.mg) == [142])
+        try await expectInstantThenUndo()
+    }
+
+    @Test func changedTimeRetiresOldUndo() throws {
+        assistant.send("1 coffee", app: model)
+        let original = try #require(assistant.conversation.messages.last)
+        let dose = try #require(model.state.doses.first)
+        var draft = CaffeineLog.editDraft(for: dose)
+        draft.timestamp -= dayMs
+        model.correctDose(id: dose.id, with: draft)
+        assistant.reconcileReceipts(app: model)
+        #expect(assistant.conversation.messages.last?.card?.state == .expired)
+        assistant.undoReceipt(original, app: model)
+        #expect(model.state.doses.map(\.timestamp) == [draft.timestamp])
+        #expect(assistant.failure == nil)
+    }
+
+    @Test func deterministicDrinkPrecedesModelAndSizeFollowUpReplaces() async throws {
+        assistant.intelligenceOffOverride = false
+        assistant.extractLocalDrink = { _ in Issue.record("No model needed"); throw CancellationError() }
+        assistant.send("energy drink", app: model)
+        let dose = try #require(model.state.doses.first)
+        #expect(dose.mg == 160)
+        assistant.send("a big one", app: model)
+        #expect(assistant.databaseLookup?.replacing == dose.id)
+        #expect(model.state.doses == [dose])
+    }
+
+    @Test func interruptedRunLeavesOneRestartNotice() async throws {
+        let key = AssistantModel.reactionInProgressKey
+        let directory = root.appendingPathComponent("Support/Aurora", isDirectory: true)
+        UserDefaults.standard.set(true, forKey: key)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        let other = AssistantModel(calendars: CalendarService(providers: [], defaults: UserDefaults(suiteName: UUID().uuidString)!),
+                                   makeStore: { ConversationStore(directory: directory) })
+        await other.start(app: model)
+        let notice = try #require(other.conversation.messages.last?.card)
+        #expect(notice.kind == .reaction && notice.title == "Test interrupted")
+        #expect(!UserDefaults.standard.bool(forKey: key))
+        #expect(model.state.vigilanceSessions.isEmpty)
+    }
+
+    @Test func zeroValidTapsNeverCount() {
+        let run = Vigilance.buildSession(id: "invalid", startedAt: model.now - 30000, completedAt: model.now,
+                                         trials: [.init(cueAt: model.now - 2000, reactionMs: 1500)], falseStarts: [])
+        #expect(run.validReactionCount == 0)
+        model.saveReactionTest(run, hasTimedResponse: true)
+        #expect(model.state.vigilanceSessions.isEmpty)
+        let empty = Insights.reactionSignal(sessions: [], now: model.now, clock: model.clock, text: model.text)
+        let old = Insights.reactionSignal(sessions: [run], now: model.now, clock: model.clock, text: model.text)
+        #expect(old == empty)
+    }
 
     // Typed entries.
 
     @Test func confirmTypedEntryWritesNothingBeforeSave() async throws {
+        assistant.savePolicySetting = .confirm
         assistant.send("espresso 64mg", app: model)
         #expect(assistant.pendingDraft?.mg == "64")
         await expectNothingWritten()
