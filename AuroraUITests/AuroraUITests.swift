@@ -392,6 +392,9 @@ final class AuroraUITests: XCTestCase {
         let curve = app.otherElements["assistant-energy-curve"]
         XCTAssertTrue(curve.waitForExistence(timeout: 5))
         XCTAssertTrue(curve.label.contains("Modeled."))
+        let spokenValue = curve.value as? String ?? ""
+        XCTAssertTrue(spokenValue.contains("Needs 3h+ sleep"), spokenValue)
+        XCTAssertFalse(spokenValue.contains("/100"), spokenValue)
         // Recorded inputs are shown only when asked for.
         XCTAssertFalse(app.staticTexts["No sleep or caffeine recorded in this window."].exists)
         // The typed request leaves the keyboard up. On CI the row behind it
@@ -452,7 +455,12 @@ final class AuroraUITests: XCTestCase {
         let option = app.buttons["energyProjection"].firstMatch
         XCTAssertTrue(option.waitForExistence(timeout: 5))
         option.tap()
-        XCTAssertTrue(app.otherElements["assistant-energy-curve"].waitForExistence(timeout: 10))
+        let curve = app.otherElements["assistant-energy-curve"]
+        XCTAssertTrue(curve.waitForExistence(timeout: 10))
+        let spokenValue = curve.value as? String ?? ""
+        XCTAssertTrue(spokenValue.contains("Alertness estimate"), spokenValue)
+        XCTAssertTrue(spokenValue.contains("/100"), spokenValue)
+        XCTAssertFalse(spokenValue.contains("%"), spokenValue)
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "Energy curve gallery fixture"
         capture.lifetime = .keepAlways

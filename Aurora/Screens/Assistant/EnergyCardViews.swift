@@ -1563,7 +1563,7 @@ struct EnergyTimelineChart: View {
                 Image(systemName: "diamond.fill").resizable().scaledToFit().frame(width: 10, height: 10).foregroundStyle(Style.reaction)
             )))
         }
-        return ChartLegend(items: items)
+        return ChartLegend(items: items, prominence: .emphasized)
     }
 
     private static func lineSwatch(color: Color = Style.line, dash: [CGFloat], width: CGFloat = Style.lineWidth) -> some View {
