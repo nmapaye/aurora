@@ -59,11 +59,13 @@ public enum ManualSleep {
         public var start: Millis
         public var end: Millis
         public var note: String
+        public var type: SleepType
 
-        public init(start: Millis, end: Millis, note: String) {
+        public init(start: Millis, end: Millis, note: String, type: SleepType = .sleep) {
             self.start = start
             self.end = end
             self.note = note
+            self.type = type
         }
     }
 
@@ -74,21 +76,28 @@ public enum ManualSleep {
         public var start: Millis?
         public var end: Millis?
         public var note: String
+        public var type: SleepType
 
-        public init(start: Millis? = nil, end: Millis? = nil, note: String = "") {
+        public init(start: Millis? = nil, end: Millis? = nil, note: String = "", type: SleepType = .sleep) {
             self.start = start
             self.end = end
             self.note = note
+            self.type = type
         }
 
         public init(_ draft: Draft) {
-            self.init(start: draft.start, end: draft.end, note: draft.note)
+            self.init(start: draft.start, end: draft.end, note: draft.note, type: draft.type)
         }
 
         /// The entry to save, once both times are set.
         public var draft: Draft? {
             guard let start, let end else { return nil }
-            return Draft(start: start, end: end, note: note)
+            return Draft(start: start, end: end, note: note, type: type)
+        }
+
+        public var needsTimeCheck: Bool {
+            guard let start, let end else { return false }
+            return end - start > 16 * hourMs
         }
 
         /// Save's check: both times, then the usual rules.

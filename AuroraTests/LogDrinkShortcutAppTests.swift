@@ -10,7 +10,7 @@ import Testing
 @MainActor
 @Suite struct LogDrinkShortcutAppTests {
     func app(_ root: URL) -> AppModel {
-        let app = AppModel(makeStore: { StateStore(directory: root) }, legacy: { nil })
+        let app = AppModel(reminders: ReminderService(backend: DailyReminderSyncTests.ScriptedBackend()), makeStore: { StateStore(directory: root) }, legacy: { nil })
         app.load(); app.completeOnboarding()
         return app
     }

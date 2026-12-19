@@ -2,9 +2,8 @@ import Foundation
 import Testing
 @testable import AuroraCore
 
-/// The one save switch (CPO, Nov 16). Default confirm until Nathan decides.
-/// Set to instant, only a fully specified typed entry and an exact repeat
-/// of a recorded entry save at once (with Undo); everything else confirms.
+/// The default covers deterministic typed entries. Repeat and model
+/// workflows have their own explicit review checks.
 @Suite struct SavePolicyTests {
     let la = TimeZone(identifier: "America/Los_Angeles")!
     var clock: LocalClock { LocalClock(timeZone: la) }
@@ -19,7 +18,21 @@ import Testing
         return e
     }
 
-    @Test func defaultIsConfirm() { #expect(P.defaultSetting == .confirm) }
+    @Test func defaultSavesTypedDrinks() { #expect(P.defaultSetting == .typedDrinks) }
+
+    @Test func amountValidationAndReview() {
+        for amount in ["0", "-5", "99999", "50.5", "5,5", " ", "abc", "☕", "", "1e2"] {
+            let draft = CustomDoseDraft(mg: amount, source: "", timestamp: 1, note: "")
+            #expect(CaffeineLog.validate(draft, now: 2) != .valid)
+        }
+        var draft = CustomDoseDraft(mg: " 005 ", source: "", timestamp: 1, note: "")
+        #expect(CaffeineLog.patch(from: draft).mg == 5 && P.needsReview(draft))
+        draft.source = "Coffee"
+        draft.mg = "50"
+        #expect(!P.needsReview(draft))
+        draft.mg = "500"
+        #expect(P.needsReview(draft))
+    }
 
     @Test func confirmSettingNeverSavesAtOnce() throws {
         for text in ["espresso 64mg", "8oz coffee", "coffee", "12oz latte", "tea", "celsius", "matcha"] {

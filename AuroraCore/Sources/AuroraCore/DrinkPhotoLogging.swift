@@ -65,8 +65,9 @@ public enum DrinkPhotoMatcher {
     ]
 
     public static func match(_ observation: DrinkPhotoObservation, in db: CaffeineDatabase) -> Result {
+        let index = self.index(for: db)
         for code in observation.barcodes {
-            if let entry = db.entry(gtin: code) {
+            if let entry = index.entry(gtin: code) {
                 return .candidates([Candidate(entry: entry, score: 1, reason: .barcode)], confident: true)
             }
         }
@@ -74,19 +75,19 @@ public enum DrinkPhotoMatcher {
         for (label, confidence) in observation.labels where confidence >= 0.3 {
             if let word = labelWords[label.lowercased()] { words.append(word) }
         }
+        let joined = words.joined(separator: " ")
         // A brand Aurora deliberately has no record for: no generic stand-in.
-        if unrecordedBrand(in: words.joined(separator: " ")) != nil { return .noMatch(unrecordedBrandMessage) }
-        let query = tokens(words.joined(separator: " "))
+        if unrecordedBrand(in: joined) != nil { return .noMatch(unrecordedBrandMessage) }
+        let query = queryTokens(joined)
         guard !query.isEmpty else {
             return .noMatch("Aurora couldn't read a drink name in this photo. Try a closer photo of the label, or choose the drink yourself.")
         }
-        let idf = inverseFrequency(db)
-        let joinedWords = words.joined(separator: " ")
+        let joinedWords = joined
         let labelVolumes = observation.labelVolumes
         let nonUSMarket = hasNonUSMarketCue(in: joinedWords)
         var rawScored: [(entry: CaffeineDatabase.Entry, score: Double, hasConflict: Bool, matchesVolume: Bool)] = []
         for entry in db.entries {
-            var score = self.score(query: query, entry: entry, idf: idf)
+            var score = self.score(query: query, entry: entry, entryWords: index.entryTokens[entry.id] ?? entryTokens(entry), idf: index.idf)
             let conflict = hasVariantConflict(text: joinedWords, entry: entry)
             if conflict {
                 score = max(0, score - 0.35)
@@ -219,20 +220,73 @@ public enum DrinkPhotoMatcher {
     /// Text search used when the person types a drink name on the card.
     public static func search(_ text: String, in db: CaffeineDatabase) -> [Candidate] {
         if unrecordedBrand(in: text) != nil { return [] }
-        let query = tokens(text)
+        let query = queryTokens(text)
         guard !query.isEmpty else { return [] }
-        let idf = inverseFrequency(db)
-        return db.entries.compactMap { entry -> Candidate? in
-            let s = score(query: query, entry: entry, idf: idf)
-            return s >= minimumScore ? Candidate(entry: entry, score: s, reason: .text) : nil
+        let index = self.index(for: db)
+        return rank(query: query, labelVolumes: Volume.parse(text), index: index, db: db, limit: limit * 2)
+    }
+
+    struct Index: Sendable {
+        let version: String
+        let entryCount: Int
+        let firstID: String?
+        let lastID: String?
+        let gtinMap: [String: CaffeineDatabase.Entry]
+        let entryTokens: [String: Set<String>]
+        let idf: [String: Double]
+
+        init(_ db: CaffeineDatabase) {
+            version = db.version
+            entryCount = db.entries.count
+            firstID = db.entries.first?.id
+            lastID = db.entries.last?.id
+            var gtin: [String: CaffeineDatabase.Entry] = [:]
+            gtin.reserveCapacity(db.entries.count / 2)
+            var tokMap: [String: Set<String>] = [:]
+            tokMap.reserveCapacity(db.entries.count)
+            var counts: [String: Int] = [:]
+            for entry in db.entries {
+                if let code = entry.gtin {
+                    let key = CaffeineDatabase.gtinKey(code)
+                    if !key.isEmpty, gtin[key] == nil { gtin[key] = entry }
+                }
+                let toks = DrinkPhotoMatcher.entryTokens(entry)
+                tokMap[entry.id] = toks
+                for token in toks { counts[token, default: 0] += 1 }
+            }
+            let n = Double(max(db.entries.count, 1))
+            gtinMap = gtin
+            entryTokens = tokMap
+            idf = counts.mapValues { log(1 + n / Double($0)) }
         }
-        .sorted { $0.score != $1.score ? $0.score > $1.score : $0.entry.id < $1.entry.id }
-        .prefix(limit * 2).map { $0 }
+
+        func matches(_ db: CaffeineDatabase) -> Bool {
+            version == db.version && entryCount == db.entries.count && firstID == db.entries.first?.id && lastID == db.entries.last?.id
+        }
+
+        func entry(gtin code: String) -> CaffeineDatabase.Entry? {
+            let key = CaffeineDatabase.gtinKey(code)
+            guard !key.isEmpty else { return nil }
+            return gtinMap[key]
+        }
+    }
+
+    private static let bundledIndex: Index? = CaffeineDatabase.bundled.map(Index.init)
+
+    static func index(for db: CaffeineDatabase) -> Index {
+        if let bundledIndex, bundledIndex.matches(db) { return bundledIndex }
+        return Index(db)
     }
 
     static let stopWords: Set<String> = ["the", "and", "with", "of", "a", "an", "in", "to", "for", "or", "ns", "as",
-                                         "type", "beverages", "beverage", "bottle", "can", "fl", "oz", "ml", "pack",
-                                         "ready", "drink", "net", "contains", "company", "inc", "llc", "co"]
+                                         "type", "beverages", "beverage", "bottle", "bottles", "can", "cans",
+                                         "fl", "oz", "ml", "pack", "ready", "drink", "net", "contains", "company",
+                                         "inc", "llc", "co"]
+
+    static let flavorVariants: Set<String> = [
+        "cherry", "vanilla", "lime", "lemon", "orange", "peach", "raspberry",
+        "mango", "ginger", "mint", "mocha", "caramel", "toffee", "chai",
+    ]
 
     static func tokens(_ text: String) -> Set<String> {
         let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
@@ -245,37 +299,141 @@ public enum DrinkPhotoMatcher {
         return Set(parts.filter { $0.count >= 2 && !stopWords.contains($0) })
     }
 
+    /// Expands common shorthand like "Coke" into "coca" + "cola" for query matching.
+    static func queryTokens(_ text: String) -> Set<String> {
+        var result = tokens(text)
+        if result.contains("coke") {
+            result.insert("coca")
+            result.insert("cola")
+        }
+        return result
+    }
+
     static func entryTokens(_ entry: CaffeineDatabase.Entry) -> Set<String> {
         tokens(entry.name + " " + (entry.brand ?? ""))
     }
 
     static func inverseFrequency(_ db: CaffeineDatabase) -> [String: Double] {
-        var counts: [String: Int] = [:]
-        for entry in db.entries { for token in entryTokens(entry) { counts[token, default: 0] += 1 } }
-        let n = Double(max(db.entries.count, 1))
-        return counts.mapValues { log(1 + n / Double($0)) }
+        index(for: db).idf
     }
 
     /// How much of the entry's distinctive vocabulary the photo shows. OCR
     /// often drops or swaps one letter, so long tokens also match at edit
-    /// distance one, at a discount.
+    /// distance one, at a discount. Variant qualifiers (zero, diet, decaf,
+    /// sugar-free, flavors) keep distinct SKUs separated.
     static func score(query: Set<String>, entry: CaffeineDatabase.Entry, idf: [String: Double]) -> Double {
-        let words = entryTokens(entry)
-        guard !words.isEmpty else { return 0 }
+        score(query: query, entry: entry, entryWords: entryTokens(entry), idf: idf)
+    }
+
+    static func score(query: Set<String>, entry: CaffeineDatabase.Entry, entryWords words: Set<String>, idf: [String: Double]) -> Double {
+        scoreDetail(query: query, entry: entry, entryWords: words, idf: idf).score
+    }
+
+    private static func scoreDetail(query: Set<String>, entry: CaffeineDatabase.Entry, entryWords words: Set<String>, idf: [String: Double]) -> (score: Double, matchedWeight: Double, matchedCount: Int) {
+        guard !words.isEmpty else { return (0, 0, 0) }
         var total = 0.0, matched = 0.0
+        var matchedCount = 0
         for word in words {
             let weight = idf[word] ?? 1
             total += weight
-            if query.contains(word) { matched += weight }
-            else if word.count >= 5, query.contains(where: { $0.count >= 5 && editDistanceAtMostOne($0, word) }) { matched += weight * 0.8 }
+            if query.contains(word) {
+                matched += weight
+                matchedCount += 1
+            } else if word.count >= 5, query.contains(where: { $0.count >= 5 && editDistanceAtMostOne($0, word) }) {
+                matched += weight * 0.8
+                matchedCount += 1
+            }
         }
         var score = matched / total
-        // A brand printed on the label is the strongest text evidence.
-        if let brand = entry.brand {
+        let querySugarFree = query.contains("zero") || query.contains("diet") || query.contains("sugarfree") || (query.contains("sugar") && query.contains("free"))
+        let queryDecaf = query.contains("decaf") || query.contains("decaffeinated")
+        let entrySugarFree = words.contains("zero") || words.contains("diet") || words.contains("sugarfree") || (words.contains("sugar") && words.contains("free")) || words.contains("light")
+        let entryDecaf = words.contains("decaf") || words.contains("decaffeinated")
+        let zeroDietMismatch = (query.contains("zero") && words.contains("diet") && !words.contains("zero"))
+            || (query.contains("diet") && words.contains("zero") && !words.contains("diet"))
+        let variantConflict = (querySugarFree && !entrySugarFree)
+            || (queryDecaf && !entryDecaf)
+            || zeroDietMismatch
+        let unmentionedSugarOrDecaf = (!querySugarFree && (words.contains("zero") || words.contains("diet")))
+            || (!queryDecaf && entryDecaf)
+        let unmentionedFlavor = !flavorVariants.intersection(words).subtracting(query).isEmpty
+
+        // A brand printed on the label is the strongest text evidence unless the variant disagrees.
+        if !variantConflict, let brand = entry.brand {
             let brandWords = tokens(brand)
             if !brandWords.isEmpty, brandWords.isSubset(of: query) { score = min(1, score + 0.15) }
         }
-        return score
+        if variantConflict {
+            score *= 0.55
+        } else if unmentionedSugarOrDecaf {
+            score *= 0.80
+        }
+        if unmentionedFlavor {
+            score *= 0.85
+        }
+        return (score, matched, matchedCount)
+    }
+
+    private static func rank(query: Set<String>, labelVolumes: [Volume], index: Index, db: CaffeineDatabase, limit: Int) -> [Candidate] {
+        struct Ranked {
+            let candidate: Candidate
+            let volumeMatch: Bool
+            let matchedWeight: Double
+        }
+        var ranked: [Ranked] = []
+        for entry in db.entries {
+            let words = index.entryTokens[entry.id] ?? entryTokens(entry)
+            let detail = scoreDetail(query: query, entry: entry, entryWords: words, idf: index.idf)
+            guard detail.score >= minimumScore else { continue }
+            let volumeMatch = !labelVolumes.isEmpty && labelVolumes.contains {
+                DrinkPhotoConfirmation.publishedServing(matching: $0, in: entry) != nil
+            }
+            let boostedScore = volumeMatch ? min(1.0, detail.score + 0.04) : detail.score
+            ranked.append(Ranked(
+                candidate: Candidate(entry: entry, score: boostedScore, reason: .text),
+                volumeMatch: volumeMatch,
+                matchedWeight: detail.matchedWeight
+            ))
+        }
+        ranked.sort { lhs, rhs in
+            if lhs.candidate.score != rhs.candidate.score { return lhs.candidate.score > rhs.candidate.score }
+            if lhs.volumeMatch != rhs.volumeMatch { return lhs.volumeMatch }
+            if lhs.matchedWeight != rhs.matchedWeight { return lhs.matchedWeight > rhs.matchedWeight }
+            return lhs.candidate.entry.id < rhs.candidate.entry.id
+        }
+        return ranked.prefix(limit).map(\.candidate)
+    }
+
+    /// Whether OCR text alone is confident and specific enough to skip
+    /// downstream Vision classification and Foundation Model inference.
+    public static func canEarlyExitOnOCR(
+        lines: [DrinkPhotoTextLine],
+        result: Result,
+        in db: CaffeineDatabase,
+        minScore: Double = 0.80,
+        minMeanConfidence: Float = 0.50,
+        minLineConfidence: Float = 0.35,
+        requireAllLinesConfident: Bool
+    ) -> Bool {
+        guard !lines.isEmpty, case .candidates(let list, let confident) = result, let first = list.first else {
+            return false
+        }
+        guard first.score >= minScore else { return false }
+        if requireAllLinesConfident {
+            let sum = lines.reduce(Float(0)) { $0 + $1.confidence }
+            let mean = sum / Float(lines.count)
+            let lowest = lines.map(\.confidence).min() ?? 0
+            guard mean >= minMeanConfidence, lowest >= minLineConfidence else { return false }
+        }
+        if confident { return true }
+        let query = queryTokens(lines.map(\.text).joined(separator: " "))
+        if let brand = first.entry.brand {
+            let brandWords = tokens(brand)
+            if !brandWords.isEmpty, brandWords.isSubset(of: query) { return true }
+        }
+        let words = index(for: db).entryTokens[first.entry.id] ?? entryTokens(first.entry)
+        let overlap = words.intersection(query)
+        return first.score >= 0.95 && overlap.count >= 2
     }
 
     static func editDistanceAtMostOne(_ a: String, _ b: String) -> Bool {

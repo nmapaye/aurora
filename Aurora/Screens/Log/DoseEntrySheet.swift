@@ -18,6 +18,7 @@ struct DoseEntrySheet: View {
     @State private var draft: CustomDoseDraft
     @State private var followsClock: Bool
     @State private var confirmDelete = false
+    @State private var checkingAmount = false
     @State private var message: String?
     @FocusState private var amountFocused: Bool
 
@@ -101,6 +102,12 @@ struct DoseEntrySheet: View {
                     }
                 }
             }
+            .alert("Check the amount", isPresented: $checkingAmount) {
+                Button("Edit amount", role: .cancel) {}
+                Button("Save anyway") { save(checked: true) }
+            } message: {
+                Text("You entered \(draft.mg) mg for one drink. Check the label and number of zeros.")
+            }
             .alert("Delete This Entry?", isPresented: $confirmDelete) {
                 Button("Delete", role: .destructive) {
                     Haptics.warning()
@@ -152,12 +159,16 @@ struct DoseEntrySheet: View {
         }
     }
 
-    private func save() {
+    private func save(checked: Bool = false) {
         model.tick()
         let candidate = currentDraft
         if let error = CaffeineLog.validate(candidate, now: model.now).message {
             message = error
             UIAccessibility.post(notification: .announcement, argument: error)
+            return
+        }
+        if !checked, SavePolicy.needsReview(candidate) {
+            checkingAmount = true
             return
         }
         finish(.saved(candidate))

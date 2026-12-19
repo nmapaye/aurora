@@ -1,22 +1,28 @@
 import Foundation
 
-/// The one switch for which drink entries save at once (CPO, Nov 16).
-/// `confirm` (the default, unchanged until Nathan decides): every
-/// conversation entry opens the card and saves only on Save. `instant`:
-/// only these save at once, with an Undo receipt for exactly that entry:
-/// a typed entry whose own text gives the drink and its mg, or the drink
-/// and the size of its Quick Add chip; and a repeat-drink "Log It" that is
-/// an exact copy (same drink, same mg) of a recorded entry, timed now.
-/// Always the card, whatever the switch: an amount from a Quick Add
-/// default, a database match, scaling or a model; photos; model-inferred
-/// entries; the Log Drink and Review Drink shortcuts. The Log tab's Quick
-/// Add chips and manual sheet are outside this switch (instant with Undo).
+/// The default saves only a complete, deterministically recognized typed
+/// drink. Photos, inferred values, repeats and shortcuts still need review.
 public enum SavePolicy {
-    public enum Setting: String, Codable, Sendable { case confirm, instant }
+    public enum Setting: String, Codable, Sendable { case confirm, instant, typedDrinks }
     public enum Decision: Equatable, Sendable { case confirmCard, instantWithUndo }
     public enum Path: Equatable, Sendable { case photo, modelInferred, logDrinkShortcut, reviewDrinkShortcut }
 
-    public static let defaultSetting: Setting = .confirm
+    public static let defaultSetting: Setting = .typedDrinks
+
+    /// A transcription check, not a recommended intake or daily limit.
+    public static func needsAmountCheck(_ value: Double) -> Bool { value >= 400 }
+
+    public static func needsReview(_ draft: CustomDoseDraft) -> Bool {
+        let dose = CaffeineLog.patch(from: draft)
+        return dose.source == nil || needsAmountCheck(dose.mg)
+    }
+
+    public static func directDrink(_ entry: TypedDrinkEntry.Entry, now: Millis, setting: Setting) -> Decision {
+        guard setting == .typedDrinks, entry.amountSource != .none,
+              !entry.draft.source.isEmpty, CaffeineLog.validate(entry.draft, now: now) == .valid,
+              !needsAmountCheck(CaffeineLog.patch(from: entry.draft).mg) else { return .confirmCard }
+        return .instantWithUndo
+    }
 
     public static func decide(_ path: Path, setting: Setting) -> Decision { .confirmCard }
 

@@ -136,6 +136,55 @@ public enum CalendarAgenda {
     public static func endsNextDay(_ event: Commitment, calendar: Calendar) -> Bool {
         event.allDay != true && !calendar.isDate(event.start, inSameDayAs: event.end.addingTimeInterval(-1))
     }
+
+    public enum DaySection: String, CaseIterable, Equatable, Sendable {
+        case allDay = "All day"
+        case morning = "Morning"
+        case afternoon = "Afternoon"
+        case evening = "Evening"
+    }
+
+    public struct SectionGroup: Equatable, Identifiable, Sendable {
+        public var section: DaySection
+        public var events: [Commitment]
+        public var id: String { section.rawValue }
+        public init(section: DaySection, events: [Commitment]) {
+            self.section = section
+            self.events = events
+        }
+    }
+
+    /// Groups one day's events into All day, Morning, Afternoon, and Evening,
+    /// omitting empty sections and sorting chronologically by local start.
+    public static func sections(_ events: [Commitment], day: Date, calendar: Calendar) -> [SectionGroup] {
+        let dayStart = calendar.startOfDay(for: day)
+        var buckets: [DaySection: [Commitment]] = [:]
+        for event in events {
+            let section: DaySection
+            if event.allDay == true {
+                section = .allDay
+            } else if event.start < dayStart {
+                section = .morning
+            } else {
+                let hour = calendar.component(.hour, from: event.start)
+                if hour < 12 { section = .morning }
+                else if hour < 18 { section = .afternoon }
+                else { section = .evening }
+            }
+            buckets[section, default: []].append(event)
+        }
+        return DaySection.allCases.compactMap { section in
+            guard let items = buckets[section], !items.isEmpty else { return nil }
+            let sorted = items.sorted { lhs, rhs in
+                if lhs.start != rhs.start { return lhs.start < rhs.start }
+                if lhs.end != rhs.end { return lhs.end < rhs.end }
+                let titleOrder = lhs.title.localizedStandardCompare(rhs.title)
+                if titleOrder != .orderedSame { return titleOrder == .orderedAscending }
+                return lhs.identity < rhs.identity
+            }
+            return SectionGroup(section: section, events: sorted)
+        }
+    }
 }
 
 public enum CalendarMerge {

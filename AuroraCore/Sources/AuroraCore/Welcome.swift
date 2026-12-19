@@ -335,9 +335,7 @@ public enum SetupCopy {
         case .calendar: "Want me to read your calendars so I can mention what’s coming up?"
         case .wakeReminders: "Want caffeine reminders after you wake? Pick when, and I’ll time them from your recorded wake-up, or your usual wake time."
         case .finish:
-            modelAvailable
-                ? "You’re set. Ask me about your sleep, caffeine or energy, or use the quick actions."
-                : "You’re set. Apple’s local model isn’t available on this device, so start with the quick actions; they work without it."
+            "You’re set. Type “1 coffee” to log it right away. You can change the serving or undo the entry."
         }
     }
 
