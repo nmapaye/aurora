@@ -56,7 +56,7 @@ struct SetupConversationView: View {
                                 // The frame inside the label, so the whole 44 pt
                                 // is the target, not just the text.
                                 Button(action: skipToEnd) {
-                                    Text("Skip to the end")
+                                    Text("Skip setup")
                                         .frame(minHeight: Metrics.minimumTouchTarget)
                                         .contentShape(Rectangle())
                                 }

@@ -75,7 +75,11 @@ every `StatusTone` carries a `symbol`, and `StatusBadge` always shows both.
 - Draft actions: one full-width primary Save, then a quiet full-width Discard,
   stacked at every text size. Inline field problems mirror existing validation and
   never replace Save's own check.
-- While a field inside a card has keyboard focus, the composer inset hides its hint
+- The conversation and composer occupy separate vertical regions. The four
+  everyday shortcuts keep their positions and visible labels. Follow-up actions
+  appear after the latest reply in the scrolling region. Drink choices wrap
+  into a single column at accessibility sizes.
+- While a field inside a card has keyboard focus, the composer hides its hint
   and quick actions and keeps only the compact composer, so the card's Save stays
   above the keyboard. Both return when editing ends. While editing, the
   conversation can scroll past its end by the keyboard's height so Save is never
@@ -121,7 +125,9 @@ every `StatusTone` carries a `symbol`, and `StatusBadge` always shows both.
   Scrolling uses `Motion.content`, instant under Reduce Motion.
 - The rim's fade-out starts from the frame on screen when work ended, was stopped
   or failed; no timeline runs while it fades.
-- Save/Undo use compact receipts. The one save moment: a draft that turns Saved
+- A saved drink or sleep replaces its editor with a receipt. Undo waits one
+  second before accepting taps so a double tap on Save cannot erase a log.
+  A check-in draft that turns Saved
   on screen draws its check in (0.32 s) with a success haptic; saved cards seen
   later stay still. Chart selection moves
   its focus without moving the page. Animation must not affect reaction-test timing.

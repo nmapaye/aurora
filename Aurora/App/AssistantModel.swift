@@ -11,9 +11,15 @@ final class AssistantModel {
     var status = ""
     var failure: String?
     var pendingDraft: CustomDoseDraft?
+    var followsDrinkClock = false
+    private(set) var lastEntryReceipt: UUID?
+    private(set) var lastEntrySave: ContinuousClock.Instant?
+
     /// The typed entry the open card was filled from (AI off), so the card
     /// can name where its amount came from until the person edits it.
     var typedEntry: TypedDrinkEntry.Entry?
+    /// The shortcut chip that last filled the open caffeine draft.
+    var shortcutProvenance: CaffeineShortcutProvenance?
     /// The open "Estimated Active Caffeine" follow-up card.
     var caffeineAtTimeID: UUID?
     var pendingMessageID: UUID?
@@ -98,8 +104,7 @@ final class AssistantModel {
     private(set) var localDrinkReview = LocalDrinkReview()
     // Test seams for deterministic race/failure checks, never persisted.
     @ObservationIgnored var extractLocalDrink: ((String) async throws -> LocalDrinkUnderstanding.Evidence)?
-    /// The one save switch (`SavePolicy`). Confirm until Nathan decides;
-    /// tests set it to cover both settings.
+    /// Tests can also exercise the explicit-review and legacy instant policies.
     @ObservationIgnored var savePolicySetting: SavePolicy.Setting = SavePolicy.defaultSetting
     /// Tests: forces the AI-off typed entry path regardless of the model.
     @ObservationIgnored var intelligenceOffOverride: Bool?
@@ -166,6 +171,8 @@ final class AssistantModel {
         return modelAvailable ? "On-device intelligence" : "Local quick actions · AI unavailable"
     }
 
+    static let reactionInProgressKey = "aurora.reactionInProgress"
+
     func start(app: AppModel) async {
         guard !started else { return }
         started = true
@@ -188,6 +195,14 @@ final class AssistantModel {
                         conversation.messages[index].card?.state = .expired
                     }
                 }
+            }
+            reconcileReceipts(app: app)
+            if UserDefaults.standard.bool(forKey: Self.reactionInProgressKey) {
+                UserDefaults.standard.removeObject(forKey: Self.reactionInProgressKey)
+                var card = AssistantCards.make(.reaction, state: app.state, now: app.now, clock: app.clock, text: app.text)
+                card.title = "Test interrupted"
+                card.summary = "Your unfinished test wasn’t saved. Start again when you’re ready."
+                appendCard(card, intent: .reactionTest)
             }
             // A new conversation opens on a short welcome, not the full list
             // of capabilities: that stays one "What can you do?" away.
@@ -234,7 +249,9 @@ final class AssistantModel {
         var cleared = conversation; cleared.messages = []
         do { try store?.save(cleared) }
         catch { failure = "Couldn't clear the saved conversation. It has been preserved. Please retry."; return false }
+        followsDrinkClock = false
         conversation = cleared; pendingDraft = nil; pendingSleep = nil; pendingCheckIn = nil
+        typedEntry = nil; shortcutProvenance = nil
         localDrinkReview.cancel()
         closeCutoff()
         pendingMessageID = nil; activeCards = []; caffeineAtTimeID = nil
@@ -247,7 +264,9 @@ final class AssistantModel {
 
     func resetAfterErase() {
         task?.cancel(); task = nil; requestID = nil; processing = false; status = ""
+        followsDrinkClock = false
         conversation = ConversationState(); pendingDrinkQuestion = nil; pendingDraft = nil; pendingSleep = nil; pendingCheckIn = nil
+        typedEntry = nil; shortcutProvenance = nil
         localDrinkReview.cancel()
         closeCutoff()
         pendingMessageID = nil; activeCards = []; historySheet = nil; caffeineAtTimeID = nil
@@ -288,6 +307,7 @@ final class AssistantModel {
     func send(_ input: String, app: AppModel) {
         var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !processing else { return }
+        let completingQuestion = pendingDrinkQuestion != nil
         // "Now" after "When did you have this drink?" finishes that drink.
         if let original = pendingDrinkQuestion {
             pendingDrinkQuestion = nil
@@ -305,7 +325,7 @@ final class AssistantModel {
             && openCaffeineAtTimeCard(caffeineAtTimeID) != nil
         let useDrinkUnderstanding = !correctsFollowUp && (followUp == nil || followUp == .unsupported) && !intelligenceOff
             && LocalDrinkUnderstanding.shouldUnderstand(text, knownIntent: knownIntent)
-        append(useDrinkUnderstanding ? "Drink-entry request · text not retained" : text, user: true)
+        append(useDrinkUnderstanding ? "Log a drink · original text kept private" : text, user: true)
         // A generated review is immutable. Corrections must start a new full
         // request, never patch selected fields using the legacy manual parser.
         if localDrinkReview.request != nil {
@@ -357,10 +377,37 @@ final class AssistantModel {
             append(answer.message)
             return
         }
+        // Route only self-contained statements. A clarification or a model's
+        // reconstructed request must never become an automatic write.
+        if savePolicySetting == .typedDrinks, !completingQuestion, knownIntent == nil || knownIntent == .logCaffeine,
+           followUp == nil || followUp == .unsupported {
+            app.tick()
+            if handleDrinkSize(text, app: app) { return }
+            if let entry = TypedDrinkEntry.direct(text, db: CaffeineDatabase.bundled, now: app.now, clock: app.clock) {
+                if SavePolicy.directDrink(entry, now: app.now, setting: savePolicySetting) == .instantWithUndo {
+                    expireDraft()
+                    if let dose = addDose(entry.draft, app: app) {
+                        failure = nil
+                        receipt(recordID: dose.id, kind: "caffeine", app: app, title: "Caffeine saved",
+                                detail: TypedDrinkEntry.receiptDescription(entry))
+                    } else {
+                        openTypedEntry(.entry(entry), app: app)
+                        failure = app.mutationFailure ?? "Couldn’t save this drink. Review it and try again."
+                    }
+                    return
+                }
+                openTypedEntry(.entry(entry), app: app)
+                return
+            }
+        }
         if let draft = pendingDraft, let corrected = AssistantPlanner.correctedDraft(draft, input: text, now: app.now, clock: app.clock),
            !text.lowercased().contains("i had"), !text.lowercased().contains("i drank") {
+            if corrected.timestamp != draft.timestamp { followsDrinkClock = false }
             pendingDraft = corrected
-            updateCard(pendingMessageID) { $0.summary = "Updated proposal." }
+            updateCard(pendingMessageID) {
+                $0.summary = "Updated drink. Check the amount and time."
+                $0.unfinishedDrink = corrected
+            }
             return
         }
         if let checkInScale = pendingCheckIn?.scale, let correction = AssistantPlanner.checkInCorrection(text, scale: checkInScale) {
@@ -466,13 +513,14 @@ final class AssistantModel {
         }
         append("Stopped. No proposed action was saved.")
     }
-    /// Opens the entry card for an AI-off typed drink. Never saves here.
+    /// Open review when the text does not qualify for an immediate save.
     func openTypedEntry(_ result: TypedDrinkEntry.Result, app: AppModel) {
         expireDraft()
         switch result {
         case .entry(let entry):
             pendingDraft = entry.draft
             typedEntry = entry
+            shortcutProvenance = nil
         case .unreadable(let message):
             append(message)
             pendingDraft = AssistantPlanner.caffeineDraft("Log caffeine", doses: app.state.doses, now: app.now, clock: app.clock)
@@ -489,7 +537,19 @@ final class AssistantModel {
     /// The entry card's source line (see `TypedDrinkEntry.sourceLine`).
     var draftSourceLine: String {
         guard let draft = pendingDraft else { return TypedDrinkEntry.manualSourceLine }
+        if let shortcutProvenance, draft.mg == shortcutProvenance.mg, draft.source == shortcutProvenance.source {
+            return shortcutProvenance.line + " · local time"
+        }
         return TypedDrinkEntry.sourceLine(for: draft, entry: typedEntry)
+    }
+
+    /// Visible provenance for the caffeine entry card: suppresses the redundant
+    /// "Manual · local time" line and strips trailing " · local time" from sourced lines.
+    var visibleDraftProvenance: String? {
+        let line = draftSourceLine
+        guard line != TypedDrinkEntry.manualSourceLine else { return nil }
+        let suffix = " · local time"
+        return line.hasSuffix(suffix) ? String(line.dropLast(suffix.count)) : line
     }
 
     private func understandDrink(_ input: String, request id: UUID, app: AppModel) async {
@@ -538,8 +598,7 @@ final class AssistantModel {
         switch intent {
         case .logCaffeine:
             expireDraft()
-            // Always the entry card: a typed or classified request is never
-            // saved without Save.
+            followsDrinkClock = input.lowercased() == "log caffeine"
             pendingDraft = AssistantPlanner.caffeineDraft(input, doses: app.state.doses, now: app.now, clock: app.clock)
             pendingMessageID = appendCard(AssistantCards.make(.caffeineDraft, state: app.state, now: app.now, clock: app.clock, text: app.text), intent: intent)
             captureDraft(app: app)
@@ -565,6 +624,12 @@ final class AssistantModel {
                 let bundle = GroundedLocalExplanation(estimate: estimate)
                 let request = requestID
                 card.summary = bundle.fallback
+                // There is nothing to compose when sleep is missing. Waiting
+                // on model startup here locked the composer after first launch.
+                guard composeLocalExplanation != nil || (estimate.modeledScore != nil && modelAvailable) else {
+                    appendCard(card, intent: intent)
+                    return
+                }
                 card.state = .loading
                 let message = appendCard(card, intent: intent)
                 do {
@@ -636,10 +701,25 @@ final class AssistantModel {
         guard let id, let index = conversation.messages.firstIndex(where: { $0.id == id }), var card = conversation.messages[index].card else { return }
         change(&card); conversation.messages[index].card = card; save()
     }
+    /// The user might quit without a scene transition. Store user edits
+    /// with the protected conversation, never as a dose or Health action.
+    func updateDrink(_ change: (inout CustomDoseDraft) -> Void) {
+        guard var draft = pendingDraft, !reviewingLocalDrink, let id = pendingMessageID else { return }
+        change(&draft)
+        pendingDraft = draft
+        failure = nil
+        guard let i = conversation.messages.lastIndex(where: { $0.id == id }) else { return }
+        conversation.messages[i].card?.unfinishedDrink = draft
+        guard storageReady else { return }
+        do { try store?.saveDrink(draft, for: id) }
+        catch { failure = "Couldn’t keep a copy of this draft. Save or try again before closing Aurora." }
+    }
+
     func expireDraft() {
+        followsDrinkClock = false
         localDrinkReview.cancel()
         closeDraftCard(.expired)
-        pendingDraft = nil; pendingSleep = nil; pendingCheckIn = nil; pendingMessageID = nil; typedEntry = nil
+        pendingDraft = nil; pendingSleep = nil; pendingCheckIn = nil; pendingMessageID = nil; typedEntry = nil; shortcutProvenance = nil
         closeCutoff()
         closeCaffeineAtTime()
     }
@@ -648,12 +728,8 @@ final class AssistantModel {
     /// its final values.
     @ObservationIgnored private var draftFormat: (text: DateText, zone: String)?
 
-    /// Writes the open draft's values into its card's rows. Called when a
-    /// draft opens and when the app goes inactive, never per edit: while the
-    /// draft is open its card shows the live `pending*` values, and each
-    /// write re-encodes the whole conversation and redraws every message.
-    /// The inactive write keeps a relaunch's expired card showing what was
-    /// last entered.
+    /// Refresh the visible snapshot on open and when the app goes inactive.
+    /// Drink text edits have a separate lightweight recovery write.
     func captureDraft(app: AppModel) {
         if let proposal = localDrinkReview.proposal, let zone = TimeZone(identifier: proposal.timeZone) {
             draftFormat = (.localized(timeZone: zone), proposal.timeZone)
@@ -670,6 +746,7 @@ final class AssistantModel {
         updateCard(pendingMessageID) { card in
             if let metrics { card.metrics = metrics }
             card.state = state
+            card.unfinishedDrink = nil
         }
     }
 
@@ -697,9 +774,10 @@ final class AssistantModel {
         return nil
     }
     func discardDraft() {
+        followsDrinkClock = false
         localDrinkReview.cancel()
         closeDraftCard(.discarded)
-        pendingDraft = nil; pendingSleep = nil; pendingCheckIn = nil; pendingMessageID = nil
+        pendingDraft = nil; pendingSleep = nil; pendingCheckIn = nil; pendingMessageID = nil; typedEntry = nil; shortcutProvenance = nil
         closeCutoff()
     }
     func refresh(_ card: AssistantCard, app: AppModel) {
@@ -717,15 +795,19 @@ final class AssistantModel {
             .init(id: "quiet", label: "Quiet hours", value: "\(hour(p.quietStartHour))–\(hour(p.quietEndHour))", source: "Up to two unsolicited suggestions daily")
         ]
     }
-    func receipt(recordID: String, kind: String, app: AppModel, title: String) {
+    func receipt(recordID: String, kind: String, app: AppModel, title: String, detail: String = "") {
         var card = AssistantCard(kind: .receipt, capturedAt: app.now, title: title)
         card.state = .saved; card.recordID = recordID; card.recordKind = kind
         card.timeZone = app.clock.timeZone.identifier
-        card.summary = title.contains("updated") ? "Correction saved." : "Saved."
+        card.summary = detail
         card.records = AssistantCards.make(.history, state: app.state, now: app.now, clock: app.clock, text: app.text).records.filter { $0.id == recordID && $0.kind == kind }
         if kind == "caffeine", let health = healthMetric(doseID: recordID, app: app) { card.metrics = [health] }
         let id = appendCard(card)
-        if kind == "caffeine" { followHealth(doseID: recordID, messageID: id, app: app) }
+        lastEntryReceipt = id
+        lastEntrySave = .now
+        if kind == "caffeine" {
+            followHealth(doseID: recordID, messageID: id, app: app)
+        }
     }
 
     /// The receipt's Apple Health row, apart from the local outcome in the
@@ -737,7 +819,7 @@ final class AssistantModel {
     /// The same row for a given status; the Design Gallery shows each one.
     static func healthMetric(_ status: HealthExportStatus) -> AssistantCard.Metric? {
         guard let value = status.value else { return nil }
-        return .init(id: "health", label: "Apple Health", value: value, source: "Aurora’s own entry", detail: status.detail, missing: status.needsAttention)
+        return .init(id: "health", label: "Apple Health", value: value, source: "", detail: status.detail, missing: status.needsAttention)
     }
 
     /// Waits for the entry's queued Health action, then updates the
@@ -774,15 +856,17 @@ final class AssistantModel {
         let previous = Set(app.state.sleeps.map(\.id))
         app.addManualSleep(draft)
         guard app.mutationFailure == nil, let added = app.state.sleeps.first(where: { !previous.contains($0.id) }) else { failure = app.mutationFailure ?? "The sleep entry wasn't saved."; return }
-        closeDraftCard(.saved)
-        pendingSleep = nil; pendingMessageID = nil
-        receipt(recordID: added.id, kind: "sleep", app: app, title: "Sleep saved")
+        retireEditor()
+        pendingSleep = nil
+        receipt(recordID: added.id, kind: "sleep", app: app, title: added.type == .nap ? "Nap saved" : "Sleep saved",
+                detail: added.type == .nap ? "Alertness can dip briefly just after waking, even after a nap." : "")
     }
     func undoReceipt(_ message: ConversationMessage, app: AppModel) {
         guard let card = conversation.messages.first(where: { $0.id == message.id })?.card, card.state == .saved, let id = card.recordID, let kind = card.recordKind else { return }
         app.tick()
         let current = AssistantCards.make(.history, state: app.state, now: app.now, clock: app.clock, text: app.text).records.first { $0.id == id && $0.kind == kind }
-        guard let current, current.editable, card.records.first == current else { failure = "This record changed or is no longer available. Open history to review it."; return }
+        guard let current, current.editable, let original = card.records.first,
+              original.identity == current.identity, !original.revision.isEmpty, original.revision == current.revision else { failure = "This record changed or is no longer available. Open history to review it."; return }
         if card.title.lowercased().contains("updated") { failure = "Open history to review a correction."; return }
         if kind == "caffeine", let dose = app.state.doses.first(where: { $0.id == id }) { app.undo(dose) }
         else if kind == "sleep" { app.deleteManualSleep(id: id) }
@@ -867,20 +951,23 @@ final class AssistantModel {
     }
 
     func saveDose(app: AppModel) {
-        guard let draft = pendingDraft else { return }
+        guard var draft = pendingDraft else { return }
         if reviewingLocalDrink, !localDrinkReview.canSave(draft) {
             failure = "This proposal changed. Discard it and review a new complete request. Nothing was saved."
             return
         }
         app.tick()
+        if followsDrinkClock && !reviewingLocalDrink { draft.timestamp = app.now }
         if let message = CaffeineLog.validate(draft, now: app.now).message { failure = message; return }
         guard let dose = addDose(draft, app: app) else { failure = app.mutationFailure ?? "The caffeine entry wasn't saved."; return }
         failure = nil
-        closeDraftCard(.saved)
+        let detail = typedEntry.flatMap { $0.draft.mg == draft.mg && $0.draft.source == draft.source
+            ? TypedDrinkEntry.receiptDescription($0) : nil } ?? ""
+        retireEditor()
         localDrinkReview.didPersist()
-        pendingDraft = nil; pendingMessageID = nil; typedEntry = nil
-        // The card's Saved badge gives the success haptic.
-        receipt(recordID: dose.id, kind: "caffeine", app: app, title: "Caffeine saved")
+        pendingDraft = nil; pendingMessageID = nil; typedEntry = nil; shortcutProvenance = nil
+        followsDrinkClock = false
+        receipt(recordID: dose.id, kind: "caffeine", app: app, title: "Caffeine saved", detail: detail)
     }
     /// Saves a drink confirmed on Log from Photo, then shows the same
     /// "Caffeine saved" card as a composer save, with Undo for exactly that

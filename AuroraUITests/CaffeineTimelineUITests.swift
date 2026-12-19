@@ -137,7 +137,10 @@ final class CaffeineTimelineUITests: XCTestCase {
         XCTAssertTrue(exactCandidate.label.contains("US"))
         XCTAssertTrue(exactCandidate.label.contains("80 mg"))
         exactCandidate.tap()
+        // Candidate rows now carry a detail line, so the amount section can
+        // start below the screen, where the form hasn't built it yet.
         let exactMg = app.staticTexts["photo-log-mg"]
+        for _ in 0..<6 where !exactMg.waitForExistence(timeout: 1) { app.swipeUp() }
         XCTAssertTrue(exactMg.waitForExistence(timeout: 3))
         XCTAssertEqual(exactMg.label, "80 mg")
         XCTAssertTrue(app.buttons["photo-log-save"].isEnabled)
@@ -148,7 +151,11 @@ final class CaffeineTimelineUITests: XCTestCase {
         XCTAssertTrue(ambigPhoto.exists)
         ambigPhoto.tap()
         XCTAssertTrue(app.navigationBars["Log from Photo"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.descendants(matching: .any)["photo-log-ambiguity"].waitForExistence(timeout: 3))
+        // The notice sits under every candidate, so on a shorter sheet it
+        // starts below the screen, where the form hasn't built it yet.
+        let ambiguity = app.descendants(matching: .any)["photo-log-ambiguity"]
+        for _ in 0..<6 where !ambiguity.waitForExistence(timeout: 1) { app.swipeUp() }
+        XCTAssertTrue(ambiguity.waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["photo-log-save"].isEnabled)
         app.buttons["photo-log-cancel"].tap()
     }

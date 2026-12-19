@@ -368,10 +368,11 @@ struct WelcomeTests {
         }
     }
 
-    @Test func finishCopyFollowsModelAvailability() {
-        #expect(SetupCopy.question(.finish, modelAvailable: true).contains("Ask me"))
-        let unavailable = SetupCopy.question(.finish, modelAvailable: false)
-        #expect(unavailable.contains("isn’t available") && unavailable.contains("quick actions"))
-        #expect(!unavailable.contains("Ask me"))
+    @Test func finishExplainsLoggingWithoutModelJargon() {
+        for available in [true, false] {
+            let question = SetupCopy.question(.finish, modelAvailable: available)
+            #expect(question.contains("1 coffee") && question.contains("undo"))
+            #expect(!question.contains("model"))
+        }
     }
 }

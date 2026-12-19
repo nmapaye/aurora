@@ -17,6 +17,7 @@ enum DoseSheet: Identifiable, Hashable {
 /// Sample entries are read-only and visibly quieter.
 struct DoseRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     let dose: Dose
     let onEdit: () -> Void
 
@@ -24,12 +25,18 @@ struct DoseRow: View {
         let editable = CaffeineLog.isEditable(dose)
         let sample = RecordID.isSample(dose.id)
         let health = editable ? model.healthStatus(forDoseID: dose.id) : .notExported
-        let content = HStack(alignment: .top, spacing: Metrics.sm) {
+        let zone = model.clock.timeZone.abbreviation(for: Date(timeIntervalSince1970: dose.timestamp / 1000)) ?? model.clock.timeZone.identifier
+        // Beside the text, the source label leaves the drink name too narrow at accessibility sizes.
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Metrics.xs))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Metrics.sm))
+        let content = layout {
             VStack(alignment: .leading, spacing: 2) {
                 Text(CaffeineLog.title(dose))
                     .font(.headline)
                     .foregroundStyle(editable ? Palette.textPrimary : Palette.textSecondary)
-                Text(model.text.fullDateTime(dose.timestamp))
+                Text(model.text.fullDateTime(dose.timestamp) + " · " + zone)
                     .font(.footnote)
                     .foregroundStyle(Palette.textSecondary)
                 if let note = CaffeineLog.displayNote(dose) {
@@ -44,7 +51,7 @@ struct DoseRow: View {
                         .foregroundStyle(health.needsAttention ? StatusTone.warning.foreground : Palette.textSecondary)
                 }
             }
-            Spacer(minLength: 0)
+            if !stacked { Spacer(minLength: 0) }
             if sample {
                 SampleDataBadge()
             } else {
@@ -52,7 +59,7 @@ struct DoseRow: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Palette.textSecondary)
             }
-            if editable {
+            if editable && !stacked {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Palette.textTertiary)
@@ -72,7 +79,7 @@ struct DoseRow: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(CaffeineLog.describe(dose, formatDateTime: model.text.fullDateTime) + (health.value.map { ", Apple Health: \($0)" } ?? ""))
+        .accessibilityLabel(CaffeineLog.describe(dose, formatDateTime: { model.text.fullDateTime($0) + " " + zone }) + (health.value.map { ", Apple Health: \($0)" } ?? ""))
         .accessibilityAddTraits(editable ? .isButton : [])
     }
 }

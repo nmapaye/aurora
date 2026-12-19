@@ -15,6 +15,15 @@ synced through iOS. Direct Google OAuth is deferred; revisit paid App Store
 calendar scope before submission. No in-app purchases in v0.1.1. No cloud AI, keys, subscriptions, analytics
 SDK, cross-device conversation/health sync, or medical/dosing prescriptions.
 
+Keep upfront download prices out of the native app; the App Store shows the
+price for the shopper’s storefront. If Aurora adds an in-app purchase later,
+use the matching StoreKit product’s `displayPrice` in the paywall, Settings,
+and any other in-app price copy. When the product is unavailable, show a
+loading/unavailable state rather than falling back to a US amount. Website
+and docs may show the explicitly labeled US price. Release safety checks
+native Swift and localized copy for fixed currency amounts; review future
+IAP UI with at least one non-US storefront as well.
+
 ## Owners and milestones
 
 | Gate | Owner | Status / evidence required |

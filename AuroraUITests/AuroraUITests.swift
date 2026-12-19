@@ -82,6 +82,28 @@ final class AuroraUITests: XCTestCase {
         XCTAssertTrue(ownsFocus, "\(field.identifier) never took keyboard focus")
         field.typeText(text)
     }
+    /// Drags the conversation a fixed distance at a time toward `element`
+    /// until `isClear` holds. Content above the visible area is brought down
+    /// and content below it brought up, so a drag that goes too far is
+    /// undone by the next one instead of carrying the element off screen.
+    private func dragConversation(toward element: XCUIElement, tries: Int = 12, until isClear: () -> Bool) {
+        let window = app.windows.firstMatch
+        for _ in 0..<tries where !isClear() {
+            let navigation = app.navigationBars.firstMatch
+            let top = navigation.exists ? navigation.frame.maxY : window.frame.minY
+            let bringDown = !element.exists || element.frame.minY < top + 8
+            let from: CGFloat = bringDown ? 0.2 : 0.4
+            let to: CGFloat = bringDown ? 0.4 : 0.2
+            // In the margin beside the cards: a press on a chart selects a
+            // value there and the conversation doesn't scroll.
+            let margin = min(0.5, 10 / max(window.frame.width, 1))
+            window.coordinate(withNormalizedOffset: CGVector(dx: margin, dy: from)).press(
+                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: margin, dy: to)),
+                withVelocity: .slow, thenHoldForDuration: 0.05
+            )
+        }
+    }
+
     private func tapQuick(_ label: String) {
         let button = app.buttons["assistant-quick-" + label]
         // Only four quick actions remain; others are the same request typed.
@@ -354,6 +376,14 @@ final class AuroraUITests: XCTestCase {
         XCTAssertTrue(missing.label.contains("No sleep of 3 hours or more in the last 18 hours."), missing.label)
         XCTAssertFalse(app.staticTexts["Unavailable"].exists)
         XCTAssertTrue(app.buttons["Record Sleep"].exists)
+        XCTAssertFalse(app.buttons["What’s recorded"].exists)
+        XCTAssertFalse(app.buttons["Why This Number"].exists)
+        XCTAssertFalse(app.buttons["What this means"].exists)
+        let info = app.buttons["assistant-energy-info"]
+        XCTAssertTrue(info.exists)
+        info.tap()
+        XCTAssertTrue(app.navigationBars["About Energy Signals"].waitForExistence(timeout: 5))
+        app.buttons["assistant-energy-info-done"].tap()
     }
     func testEnergyCurveShowsModeledLabelsWithoutRecords() {
         finishSetup()
@@ -437,23 +467,154 @@ final class AuroraUITests: XCTestCase {
         add(capture)
     }
 
-    /// A typed drink goes through the on-device review (#79): nothing is
-    /// saved until Save; Save posts "Caffeine saved" with exact-entry Undo.
-    /// Every conversation path confirms ("Log It", the Log Drink shortcut,
-    /// typed entries); only the Log tab's Quick Add and manual sheet save at
-    /// once. `SavePolicy` defaults to confirm until the owner decides.
-    /// The simulator has no on-device model: the Debug echo stands in for its
-    /// extraction.
-    func testTypedDrinkReviewSavesWithUndo() {
-        app.terminate()
-        app.launchArguments = ["-AuroraUITestReset", "-AuroraUITestEchoDrinkEvidence"]
-        app.launch()
+    func testDeclutteredGalleryCardsAndCaptures() {
+        let xxxlArg = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        func launchGallery(_ kind: String, extra: [String] = []) {
+            app.terminate()
+            app.launchArguments = ["-AuroraDesignGallery", "-AuroraGalleryExperience", kind] + extra
+            app.launch()
+            XCTAssertTrue(app.navigationBars["Aurora Design Gallery"].waitForExistence(timeout: 15))
+        }
+        func frameElement(_ element: XCUIElement, maxSwipes: Int = 6) {
+            let bottomLimit = app.windows.firstMatch.frame.maxY - 40
+            for _ in 0..<maxSwipes where !element.exists || !element.isHittable || element.frame.maxY > bottomLimit {
+                app.swipeUp()
+            }
+        }
+
+        // 1. Populated Energy card: compact curve + labeled Sources (>=44pt) + no 3 disclosures.
+        launchGallery("energy")
+        XCTAssertTrue(app.otherElements["assistant-energy-compact-curve"].waitForExistence(timeout: 10))
+        let sourcesButton = app.buttons["assistant-energy-info"]
+        XCTAssertTrue(sourcesButton.exists)
+        XCTAssertGreaterThanOrEqual(sourcesButton.frame.height, 44)
+        XCTAssertFalse(app.buttons["What’s recorded"].exists)
+        XCTAssertFalse(app.buttons["Why This Number"].exists)
+        XCTAssertFalse(app.buttons["What this means"].exists)
+        frameElement(app.otherElements["assistant-energy-compact-curve"], maxSwipes: 3)
+        attachScreenshot("Gallery energy populated")
+
+        // 2. Populated Energy at largest accessibility text size (full-height header + chart).
+        launchGallery("energy", extra: xxxlArg)
+        let xxxlCurve = app.otherElements["assistant-energy-compact-curve"]
+        XCTAssertTrue(xxxlCurve.waitForExistence(timeout: 10))
+        frameElement(app.buttons["assistant-energy-info"], maxSwipes: 4)
+        attachScreenshot("Gallery energy XXXL header")
+        frameElement(xxxlCurve, maxSwipes: 10)
+        attachScreenshot("Gallery energy XXXL")
+
+        // 2b. Briefing card.
+        launchGallery("briefing")
+        XCTAssertTrue(app.staticTexts["Your recorded day"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["What this means"].exists)
+        frameElement(app.staticTexts["Your recorded day"], maxSwipes: 3)
+        attachScreenshot("Gallery briefing")
+
+        // 2c. Trends card: full chart with units, no comparison lecture when ineligible (default + AXXXL).
+        for (label, extra) in [("Gallery trends", [String]()), ("Gallery trends XXXL", xxxlArg)] {
+            launchGallery("trends", extra: extra)
+            XCTAssertTrue(app.segmentedControls["assistant-trend-metric"].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'appears once each period has'")).firstMatch.exists)
+            let caffeineChart = app.otherElements.matching(NSPredicate(format: "label BEGINSWITH 'Caffeine intake'")).firstMatch
+            XCTAssertTrue(caffeineChart.waitForExistence(timeout: 5))
+            frameElement(caffeineChart, maxSwipes: 8)
+            attachScreenshot(label)
+        }
+
+        // 3. Calendar card: daypart headers, compact Move menu on overlapping movable event, tap opens details (default + AXXXL).
+        for (isXXXL, extra) in [(false, [String]()), (true, xxxlArg)] {
+            launchGallery("calendar", extra: extra)
+            XCTAssertTrue(app.buttons["Calendar connections"].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["Find a Later Slot"].exists)
+            let dentist = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Dentist'")).firstMatch
+            if dentist.waitForExistence(timeout: 5) {
+                let moveMenu = app.buttons["calendar-event-actions-g-overlap"]
+                if moveMenu.waitForExistence(timeout: 5) {
+                    frameElement(moveMenu, maxSwipes: isXXXL ? 8 : 4)
+                }
+                attachScreenshot(isXXXL ? "Gallery calendar grouped XXXL" : "Gallery calendar grouped")
+                if !isXXXL {
+                    // Framing the Move menu can scroll the event under the navigation bar.
+                    let middle = app.windows.firstMatch.frame.midY
+                    for _ in 0..<4 where !dentist.isHittable && dentist.frame.minY < middle { app.swipeDown() }
+                    tapWhenReady(dentist)
+                    XCTAssertTrue(app.navigationBars["Event Details"].waitForExistence(timeout: 5))
+                    attachScreenshot("Gallery calendar event details")
+                    app.navigationBars["Event Details"].buttons["Done"].tap()
+                }
+            }
+        }
+
+        // 4. Caffeine form: no Manual · local time.
+        launchGallery("caffeineDraft")
+        XCTAssertTrue(app.textFields["assistant-dose-amount"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Manual · local time"].exists)
+        frameElement(app.buttons["assistant-dose-save"], maxSwipes: 4)
+        attachScreenshot("Gallery caffeine form")
+
+        // 5. Receipt: no Aurora's own entry, no redundant Saved boilerplate.
+        launchGallery("receipt")
+        XCTAssertTrue(app.staticTexts["Sample receipt"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Aurora’s own entry"].exists)
+        XCTAssertFalse(app.staticTexts["Apple Health confirmed Aurora’s copy of this entry."].exists)
+        frameElement(app.staticTexts["Sample receipt"], maxSwipes: 3)
+        attachScreenshot("Gallery receipt")
+
+        // 5b. Receipt with Apple Health failure cue: non-color-only badge, clear Aurora settings guidance, and live settings control (default + AXXXL).
+        for (isXXXL, extra) in [(false, [String]()), (true, xxxlArg)] {
+            launchGallery("receipt", extra: ["-AuroraGalleryReceiptHealth", "failed"] + extra)
+            XCTAssertTrue(app.staticTexts["Sample receipt"].waitForExistence(timeout: 10))
+            let healthRow = app.descendants(matching: .any)["assistant-receipt-health"].firstMatch
+            XCTAssertTrue(healthRow.waitForExistence(timeout: 5))
+            XCTAssertTrue(healthRow.label.contains("Not exported"))
+            XCTAssertTrue(healthRow.label.contains("Aurora’s Apple Health settings"))
+            let openHealth = app.buttons["assistant-receipt-health-settings"]
+            XCTAssertTrue(openHealth.waitForExistence(timeout: 5))
+            frameElement(openHealth, maxSwipes: isXXXL ? 8 : 4)
+            attachScreenshot(isXXXL ? "Gallery receipt health failed XXXL" : "Gallery receipt health failed")
+            if !isXXXL {
+                tapWhenReady(openHealth)
+                XCTAssertTrue(app.navigationBars["Apple Health"].waitForExistence(timeout: 5))
+                app.buttons["assistant-health-done"].tap()
+            }
+        }
+
+        // 6. Export picker: single button opens sheet with 5 CSV options + explicit share (default + AXXXL).
+        for (isXXXL, extra) in [(false, [String]()), (true, xxxlArg)] {
+            launchGallery("exports", extra: extra)
+            let openExport = app.buttons["assistant-export-open"]
+            XCTAssertTrue(openExport.waitForExistence(timeout: 10))
+            frameElement(openExport, maxSwipes: isXXXL ? 6 : 3)
+            tapWhenReady(openExport)
+            let shareButton = app.buttons["assistant-export-share"]
+            XCTAssertTrue(shareButton.waitForExistence(timeout: 5))
+            if isXXXL {
+                let sheetScroll = app.scrollViews.element(boundBy: max(0, app.scrollViews.count - 1))
+                let lowerRow = app.buttons["export-option-dailyCaffeineTotals"]
+                for _ in 0..<8 where !lowerRow.exists || !lowerRow.isHittable || lowerRow.frame.maxY >= shareButton.frame.minY {
+                    sheetScroll.swipeUp()
+                }
+                XCTAssertTrue(lowerRow.exists && lowerRow.isHittable)
+                XCTAssertLessThan(lowerRow.frame.maxY, shareButton.frame.minY)
+                lowerRow.tap()
+                XCTAssertTrue(lowerRow.isSelected)
+                let selectedLabel = app.staticTexts["assistant-export-selected"]
+                XCTAssertTrue(selectedLabel.waitForExistence(timeout: 5))
+                XCTAssertTrue(selectedLabel.label.contains("Daily caffeine totals"))
+                XCTAssertTrue(shareButton.label.contains("Daily caffeine totals"))
+                XCTAssertTrue(shareButton.isHittable)
+            }
+            attachScreenshot(isXXXL ? "Gallery export picker XXXL" : "Gallery export picker")
+            app.navigationBars["Export CSV"].buttons["Done"].tap()
+            XCTAssertTrue(shareButton.waitForNonExistence(timeout: 5))
+        }
+    }
+
+    /// A complete typed entry saves directly. Only the matching entry is undone.
+    func testTypedDrinkSavesImmediatelyWithUndo() {
         finishSetup()
-        request("I had 80 mg tea now")
-        let save = app.buttons["assistant-dose-save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertFalse(app.buttons["assistant-undo"].exists, "Nothing is saved before Save")
-        tapWhenReady(save)
+        request("1 coffee")
+        XCTAssertFalse(app.buttons["assistant-dose-save"].exists)
         let undo = app.buttons["assistant-undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Caffeine saved"].exists)
@@ -475,8 +636,9 @@ final class AuroraUITests: XCTestCase {
         let amount = app.textFields["assistant-dose-amount"]
         XCTAssertTrue(amount.waitForExistence(timeout: 5))
         let save = app.buttons["assistant-dose-save"]
+        for _ in 0..<4 where !save.isHittable { app.swipeUp() }
         tapWhenReady(save)
-        XCTAssertTrue(app.staticTexts["assistant-error"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["assistant-amount-error"].waitForExistence(timeout: 5))
         enter("120", into: amount)
         let source = app.textFields["assistant-dose-source"]
         enter("Tea", into: source)
@@ -529,15 +691,11 @@ final class AuroraUITests: XCTestCase {
         let window = app.windows.firstMatch
         func saveReachable() -> Bool {
             let frame = save.frame
-            return save.isHittable && frame.height >= 44 && frame.minY >= window.frame.minY
+            // 43.5: CI measured 43.99999999999989 for the 44 pt button.
+            return save.isHittable && frame.height >= 43.5 && frame.minY >= window.frame.minY
                 && frame.maxY <= composer.frame.minY && frame.maxY <= keyboard.frame.minY
         }
-        for _ in 0..<6 where !saveReachable() {
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(
-                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)),
-                withVelocity: .slow, thenHoldForDuration: 0.05
-            )
-        }
+        dragConversation(toward: save, until: saveReachable)
         // Kept for visual diagnosis whether or not the geometry passes.
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "Draft Save with numeric keyboard"
@@ -665,6 +823,10 @@ final class AuroraUITests: XCTestCase {
         for _ in 0..<4 where !save.isHittable { app.swipeUp() }
         XCTAssertTrue(save.isEnabled)
         save.tap()
+        let confirm = app.alerts.buttons["Save as entered"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Sleep saved"].exists)
+        confirm.tap()
         XCTAssertTrue(app.staticTexts["Sleep saved"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["assistant-undo"].exists)
     }
@@ -796,9 +958,18 @@ final class AuroraUITests: XCTestCase {
     }
     func testExportCardOffersNativeCSVSharing() {
         finishSetup(); request("Export records")
-        XCTAssertTrue(app.buttons["Sleep records CSV"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Caffeine entries CSV"].exists)
-        XCTAssertTrue(app.buttons["Reaction tests CSV"].exists)
+        let open = app.buttons["assistant-export-open"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Sleep records CSV"].exists)
+        open.tap()
+        XCTAssertTrue(app.buttons["export-option-caffeineEntries"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["export-option-sleepRecords"].exists)
+        XCTAssertTrue(app.buttons["export-option-reactionTests"].exists)
+        XCTAssertTrue(app.buttons["export-option-energyCheckIns"].exists)
+        XCTAssertTrue(app.buttons["export-option-dailyCaffeineTotals"].exists)
+        app.buttons["export-option-sleepRecords"].tap()
+        XCTAssertTrue(app.buttons["assistant-export-share"].exists)
+        app.navigationBars["Export CSV"].buttons["Done"].tap()
     }
     func testHistoryCardProvidesSearchAndSourceFilters() {
         finishSetup(); request("History")
@@ -907,7 +1078,7 @@ final class AuroraUITests: XCTestCase {
         app.launchArguments = ["-AuroraUITestReset", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         finishSetup()
-        // Tiles go icon-only rather than clip, keep their names, and stay
+        // Tiles retain visible labels and accessible names, and stay
         // inside one row above the composer.
         let row = app.descendants(matching: .any)["assistant-quick-actions"].firstMatch
         let caffeine = app.buttons["assistant-quick-Log caffeine"]
@@ -1047,8 +1218,9 @@ final class AuroraUITests: XCTestCase {
         attachScreenshot("Draft from a tile while typing")
     }
 
-    /// Saving an earlier draft while reading it adds a receipt at the end
-    /// without moving the page; "New message below" then shows the receipt.
+    /// Saving an earlier draft while reading it replaces the editor with a
+    /// receipt at the end and shows the receipt's start, with no "New
+    /// message below" capsule (design.md: a saved drink replaces its editor).
     func testReplyWhileReadingEarlierMessagesKeepsThePlace() {
         finishSetup()
         app.buttons["assistant-quick-Log caffeine"].tap()
@@ -1061,10 +1233,27 @@ final class AuroraUITests: XCTestCase {
         XCTAssertTrue(cardTitle("trends").waitForExistence(timeout: 5))
         tapQuick("How is my energy?")
         XCTAssertTrue(cardTitle("energy").waitForExistence(timeout: 5))
+        // Keep the end well below the draft, so showing the receipt is a
+        // real move. Shorter cards on a tall iPad screen left it in reach,
+        // so add cards until the latest starts at least a screen and a half
+        // below the draft's amount field. On iPhone the three cards do.
+        let more = [("Show my energy curve", "energyProjection"), ("Show this week", "trends"), ("How is my energy?", "energy")]
+        var latest = cardTitle("energy")
+        let screen = app.windows.firstMatch.frame.height
+        for (label, kind) in more + more where latest.frame.minY - amount.frame.minY < screen * 1.5 {
+            let titles = app.staticTexts.matching(identifier: "assistant-card-\(kind)")
+            let before = titles.count
+            tapQuick(label)
+            let added = titles.element(boundBy: before)
+            XCTAssertTrue(added.waitForExistence(timeout: 5), "No new \(kind) card")
+            latest = added
+        }
+        XCTAssertGreaterThanOrEqual(latest.frame.minY - amount.frame.minY, screen * 1.5,
+                                    "Latest card \(latest.frame), amount \(amount.frame)")
 
         let save = app.buttons["assistant-dose-save"]
-        for _ in 0..<16 where !amount.isHittable { app.swipeDown() }
-        XCTAssertTrue(amount.isHittable)
+        dragConversation(toward: amount, tries: 40) { amount.isHittable }
+        XCTAssertTrue(amount.isHittable, "Amount \(amount.frame)")
         enter("80", into: amount)
         // Same fixed-distance drags as the keyboard test, until Save is clear
         // of the composer and the number pad.
@@ -1074,28 +1263,23 @@ final class AuroraUITests: XCTestCase {
             save.isHittable && save.frame.maxY <= composer.frame.minY
                 && (!keyboard.exists || save.frame.maxY <= keyboard.frame.minY)
         }
-        for _ in 0..<6 where !saveReachable() {
-            window().coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(
-                forDuration: 0.05, thenDragTo: window().coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)),
-                withVelocity: .slow, thenHoldForDuration: 0.05)
-        }
+        dragConversation(toward: save, until: saveReachable)
         XCTAssertTrue(saveReachable(), "Save \(save.frame)")
-        let before = save.frame
         save.tap()
-        let below = app.buttons["assistant-new-below"]
-        XCTAssertTrue(below.waitForExistence(timeout: 5), app.debugDescription)
-        attachScreenshot("Reply held while reading earlier messages")
-        // The saved draft stays where it was: its summary replaced Save in place.
-        let savedNote = app.staticTexts["Saved. See the receipt below."]
-        XCTAssertTrue(savedNote.waitForExistence(timeout: 5))
-        XCTAssertEqual(savedNote.frame.minY, before.minY, accuracy: 200, "The page moved")
-        XCTAssertTrue(savedNote.isHittable)
-        below.tap()
-        XCTAssertTrue(below.waitForNonExistence(timeout: 5))
+        // The draft names no drink, so Save asks for a check first.
+        let confirm = app.alerts.buttons["Save 80 mg"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        // The receipt's start is revealed, though it was far below.
         let undo = app.buttons["assistant-undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
         let receipt = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: undo)
-        XCTAssertEqual(XCTWaiter.wait(for: [receipt], timeout: 3), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [receipt], timeout: 5), .completed, "Undo \(undo.frame)")
+        attachScreenshot("Receipt shown after saving an earlier draft")
+        // The editor is gone, and nothing is held below.
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(amount.exists)
+        XCTAssertFalse(app.buttons["assistant-new-below"].exists)
     }
 
     /// A long conversation renders its latest messages; earlier ones come a
@@ -1215,33 +1399,21 @@ final class AuroraUITests: XCTestCase {
         XCTAssertNotEqual(input.value as? String, "cut")
     }
 
-    /// The newest answer's next steps lead the fixed row above the composer
-    /// and send their request; the everyday tiles fill the rest.
-    func testNextStepsLeadTheBottomRowAfterAnEnergyAnswer() {
+    func testEverydayTilesKeepTheirPositionsAfterAnEnergyAnswer() {
         finishSetup()
         let row = app.descendants(matching: .any)["assistant-quick-actions"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        let height = row.frame.height
+        let initial = row.buttons.allElementsBoundByIndex.map { ($0.identifier, $0.frame.midX) }
+        XCTAssertEqual(initial.count, 4)
         tapQuick("How is my energy?")
         XCTAssertTrue(cardTitle("energy").waitForExistence(timeout: 5))
-        let curve = row.buttons["assistant-follow-up-energyProjection"]
-        XCTAssertTrue(curve.waitForExistence(timeout: 5))
-        // Next steps replace tiles without changing the row's height.
-        XCTAssertEqual(row.frame.height, height, accuracy: 1)
-        XCTAssertTrue(row.buttons["assistant-follow-up-energyCheckIn"].exists)
-        XCTAssertTrue(row.buttons["assistant-quick-Morning briefing"].exists)
-        XCTAssertTrue(row.buttons["assistant-quick-Log caffeine"].exists)
-        XCTAssertFalse(row.buttons["assistant-quick-How is my energy?"].exists)
-        attachScreenshot("Next steps in the bottom row")
-        curve.tap()
-        XCTAssertTrue(app.staticTexts["Modeled alertness · 24 hours"].waitForExistence(timeout: 5))
-        // The curve's own next steps replace the energy answer's; never itself.
-        XCTAssertTrue(row.buttons["assistant-follow-up-energyCheckIn"].waitForExistence(timeout: 5))
-        XCTAssertFalse(row.buttons["assistant-follow-up-energyProjection"].exists)
-        XCTAssertEqual(row.buttons.count, 4)
+        XCTAssertTrue(app.buttons["assistant-follow-up-energyProjection"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["assistant-follow-up-energyCheckIn"].exists)
+        for (id, x) in initial {
+            XCTAssertEqual(row.buttons[id].frame.midX, x, accuracy: 1)
+        }
     }
 
-    /// The drink follow-up card from synthetic fixtures, for visual review.
     func testGalleryRepeatDrinkFixture() {
         app.terminate()
         app.launchArguments = ["-AuroraDesignGallery", "-AuroraGalleryExperience", "repeatDrink"]
@@ -1296,8 +1468,12 @@ final class AuroraUITests: XCTestCase {
     func testGalleryMotionFixtureEndsAndStaysStatic() {
         openGallery()
         let phase = app.segmentedControls["gallery-motion-phase"]
-        for _ in 0..<16 where !phase.isHittable { app.swipeUp() }
+        // The switch sits under the picker; both have to be on screen, or the
+        // tap on the switch lands outside the window.
+        let still = app.switches["Static, as with Reduce Motion"]
+        for _ in 0..<16 where !(phase.isHittable && still.isHittable) { app.swipeUp() }
         XCTAssertTrue(phase.isHittable)
+        XCTAssertTrue(still.isHittable, "Switch \(still.frame)")
         let preview = app.descendants(matching: .any)["gallery-motion-preview"].firstMatch
         // A tap returns before SwiftUI's accessibility snapshot necessarily
         // reflects the new state. Wait for the same required caption rather
@@ -1314,7 +1490,6 @@ final class AuroraUITests: XCTestCase {
         expectCaption("Stopped · last frame fades out")
         phase.buttons["Failed"].tap()
         expectCaption("Failed · last frame fades out")
-        let still = app.switches["Static, as with Reduce Motion"]
         still.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         phase.buttons["Working"].tap()
         expectCaption("Working · static light")

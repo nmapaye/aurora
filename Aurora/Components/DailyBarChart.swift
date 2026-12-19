@@ -33,10 +33,22 @@ struct DailyBarChart: View {
     @State var selected: Date?
     @State var adjustedIndex: Int?
     @Environment(\.isWideLayout) private var wide
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.timeZone) private var timeZone
     @Environment(\.self) private var environment
 
     var body: some View {
         if framed { Card { content } } else { VStack(alignment: .leading, spacing: Metrics.sm) { content } }
+    }
+
+    @ViewBuilder private func readoutView(index: Int?, alignment: HorizontalAlignment) -> some View {
+        if let index, days.indices.contains(index) {
+            VStack(alignment: alignment, spacing: 2) {
+                Text(days[index].title).font(.caption).foregroundStyle(Palette.textSecondary)
+                Text(days[index].readout).font(.footnote.weight(.semibold)).foregroundStyle(Palette.textPrimary)
+            }
+            .accessibilityHidden(true)
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -44,20 +56,26 @@ struct DailyBarChart: View {
         let recorded = days.contains { $0.value != nil }
         // Sample Data bars are hatched, not faded, so every bar keeps its contrast.
         let hatch = days.contains { $0.isSample && $0.value != nil } ? SampleHatch.paint(accent, in: environment) : nil
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.headline).foregroundStyle(Palette.textPrimary)
-            Spacer()
-            if let index, days.indices.contains(index) {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(days[index].title).font(.caption).foregroundStyle(Palette.textSecondary)
-                    Text(days[index].readout).font(.footnote.weight(.semibold)).foregroundStyle(Palette.textPrimary)
-                }
-                .accessibilityHidden(true)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.headline).foregroundStyle(Palette.textPrimary)
+                Spacer()
+                readoutView(index: index, alignment: .trailing)
+            }
+            VStack(alignment: .leading, spacing: Metrics.xxs) {
+                Text(title).font(.headline).foregroundStyle(Palette.textPrimary)
+                readoutView(index: index, alignment: .leading)
             }
         }
         if recorded {
+            if !unit.isEmpty {
+                Text(unit)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(Palette.textSecondary)
+                    .accessibilityHidden(true)
+            }
             chart(highlight: index, hatch: hatch)
-                .frame(height: wide ? 240 : 180)
+                .frame(height: wide ? 240 : (typeSize.isAccessibilitySize ? 210 : 180))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilitySummary)
                 .accessibilityValue(index.flatMap { days.indices.contains($0) ? "\(days[$0].title), \(days[$0].readout)\(days[$0].isSample ? ", Sample Data" : "")" : nil } ?? "")
@@ -122,17 +140,38 @@ struct DailyBarChart: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: .stride(by: .day, count: days.count > 14 ? 7 : 1)) { _ in
-                AxisValueLabel(format: days.count > 14 ? .dateTime.month(.abbreviated).day() : .dateTime.weekday(.narrow), centered: true)
+            let strideCount = days.count > 14 ? (typeSize.isAccessibilitySize ? 14 : 7) : (typeSize.isAccessibilitySize ? 2 : 1)
+            AxisMarks(values: .stride(by: .day, count: strideCount)) { value in
+                if let tick = value.as(Date.self) {
+                    AxisValueLabel(centered: true) {
+                        Text(tick.formatted(dayAxisFormat))
+                            .font(.caption.monospacedDigit())
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    }
+                }
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                 AxisGridLine().foregroundStyle(Palette.separator)
-                AxisValueLabel()
+                if let number = value.as(Double.self) {
+                    AxisValueLabel {
+                        Text(number.formatted(.number))
+                            .font(.caption.monospacedDigit())
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    }
+                }
             }
         }
         .chartXSelection(value: $selected)
+    }
+
+    private var dayAxisFormat: Date.FormatStyle {
+        var style = days.count > 14
+            ? Date.FormatStyle.dateTime.month(.abbreviated).day()
+            : Date.FormatStyle.dateTime.weekday(.narrow)
+        style.timeZone = timeZone
+        return style
     }
 }
 

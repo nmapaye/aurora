@@ -263,13 +263,13 @@ public enum HealthExportStatus: Equatable, Sendable {
         case .pending(.saveCaffeine): "Saved on this device. Waiting for Apple Health to confirm."
         case .pending(.deleteCaffeine): "Removed on this device. Waiting for Apple Health to remove Aurora’s copy."
         case .failed(.saveCaffeine, let message):
-            "Saved on this device, not in Apple Health yet. Retry from Apple Health settings." + (message.map { " \($0)" } ?? "")
+            "Saved on this device, not in Apple Health yet. Retry in Aurora’s Apple Health settings." + (message.map { " \($0)" } ?? "")
         case .failed(.deleteCaffeine, let message):
-            "Removed on this device. Aurora’s copy is still in Apple Health. Retry from Apple Health settings." + (message.map { " \($0)" } ?? "")
-        case .exported: "Apple Health confirmed Aurora’s copy of this entry."
+            "Removed on this device. Aurora’s copy is still in Apple Health. Retry in Aurora’s Apple Health settings." + (message.map { " \($0)" } ?? "")
+        case .exported: ""
         case .outdated: "Apple Health keeps the earlier version. Export is off, so it wasn’t updated."
         case .keptInHealth: "Aurora’s earlier copy stays in Apple Health. You can delete it in the Health app."
-        case .removed: "Apple Health removed Aurora’s copy. Other sources stay as they were."
+        case .removed: ""
         case .cancelled: "Export was turned off before this reached Apple Health. Saved on this device."
         case .uncertain: "Export was turned off while Apple Health was handling this entry, so Aurora can’t confirm the result. Check the Health app. Saved on this device."
         }

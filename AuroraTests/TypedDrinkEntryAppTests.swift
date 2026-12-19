@@ -3,14 +3,13 @@ import Foundation
 import Testing
 @testable import Aurora
 
-/// AI-off typed drink entry in the conversation (CPO, Nov 16): a simple
-/// typed drink opens a filled entry card and writes nothing; an unreadable
-/// one gets a plain message and the manual card.
+/// Typed entries work with on-device intelligence unavailable, including
+/// explicit review, deterministic saves, and unclear or unrelated input.
 @MainActor
 @Suite struct TypedDrinkEntryAppTests {
     func make() async -> (AppModel, AssistantModel, URL) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let app = AppModel(makeStore: { StateStore(directory: root) }, legacy: { nil })
+        let app = AppModel(reminders: ReminderService(backend: DailyReminderSyncTests.ScriptedBackend()), makeStore: { StateStore(directory: root) }, legacy: { nil })
         app.load(); app.completeOnboarding()
         let assistant = AssistantModel(calendars: CalendarService(providers: [], defaults: UserDefaults(suiteName: UUID().uuidString)!),
                                        makeStore: { ConversationStore(directory: root) })
@@ -22,6 +21,7 @@ import Testing
     @Test func typedDrinkOpensAFilledCardThatNamesItsSourceAndWritesNothing() async throws {
         let (app, assistant, root) = await make()
         defer { try? FileManager.default.removeItem(at: root) }
+        assistant.savePolicySetting = .confirm
         assistant.send("12oz coffee", app: app)
         #expect(app.state.doses.isEmpty)
         let draft = try #require(assistant.pendingDraft)
@@ -39,8 +39,8 @@ import Testing
         let (app, assistant, root) = await make()
         defer { try? FileManager.default.removeItem(at: root) }
         assistant.send("coffee", app: app)
-        #expect(app.state.doses.isEmpty && assistant.pendingDraft?.mg == "95")
-        #expect(assistant.draftSourceLine == "Quick Add Default · 8 fl oz · local time")
+        #expect(app.state.doses.map(\.mg) == [95] && assistant.pendingDraft == nil)
+        #expect(assistant.conversation.messages.last?.card?.summary == "Estimated for 8 fl oz")
     }
 
     @Test func unreadableDrinkGetsAPlainMessageAndTheManualCard() async throws {

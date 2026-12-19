@@ -4,6 +4,20 @@ import Foundation
 struct ConversationStore {
     let directory: URL
     var url: URL { directory.appendingPathComponent("conversation.json") }
+    // Only the active drink can be edited. A tiny protected file keeps
+    // each keystroke recoverable without encoding years of conversation.
+    static let draftFile = "conversation.drink-draft.json"
+    private var draftURL: URL { directory.appendingPathComponent(Self.draftFile) }
+    private struct Edit: Codable {
+        let messageID: UUID
+        let draft: CustomDoseDraft
+    }
+
+    func saveDrink(_ draft: CustomDoseDraft, for messageID: UUID) throws {
+        try JSONEncoder().encode(Edit(messageID: messageID, draft: draft))
+            .write(to: draftURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
     func load() throws -> ConversationState {
         try StateStore.prepareExcludedDirectory(directory)
         guard FileManager.default.fileExists(atPath: url.path) else { return ConversationState() }
@@ -25,6 +39,11 @@ struct ConversationStore {
                 throw error
             }
         }
+        if let data = try? Data(contentsOf: draftURL), let edit = try? JSONDecoder().decode(Edit.self, from: data),
+           let i = value.messages.firstIndex(where: { $0.id == edit.messageID }),
+           value.messages[i].card?.kind == .caffeineDraft, value.messages[i].card?.state == .ready {
+            value.messages[i].card?.unfinishedDrink = edit.draft
+        }
         return value
     }
     func removeMigrationSource() throws {
@@ -34,5 +53,8 @@ struct ConversationStore {
     func save(_ value: ConversationState) throws {
         try StateStore.prepareExcludedDirectory(directory)
         try JSONEncoder().encode(value).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        // The latest draft is now part of the atomic snapshot, or its
+        // editor was closed, cleared or replaced by a receipt.
+        if FileManager.default.fileExists(atPath: draftURL.path) { try FileManager.default.removeItem(at: draftURL) }
     }
 }

@@ -240,7 +240,7 @@ public enum Insights {
         text: DateText
     ) -> ReactionInsight {
         let valid = sessions
-            .filter { $0.completedAt.isFinite && $0.completedAt <= now }
+            .filter { $0.validReactionCount > 0 && $0.completedAt.isFinite && $0.completedAt <= now }
             .enumerated()
             .sorted { $0.element.completedAt != $1.element.completedAt ? $0.element.completedAt < $1.element.completedAt : $0.offset < $1.offset }
             .map(\.element)

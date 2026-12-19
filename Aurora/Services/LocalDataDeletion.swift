@@ -90,7 +90,7 @@ struct LocalDataDeletion {
     }
 
     static func owns(_ name: String) -> Bool {
-        ["state.json", "state.pre-assistant.json", StateMigration.v1SourceFileName, "conversation.json", "conversation.v1-source.json"].contains(name)
+        ["state.json", "state.pre-assistant.json", StateMigration.v1SourceFileName, "conversation.json", "conversation.v1-source.json", ConversationStore.draftFile].contains(name)
             || (name.hasPrefix(StateStore.backupPrefix) && name.hasSuffix(".json"))
             || name.hasPrefix(StateStore.savingPrefix)
             || (name.hasPrefix("conversation.corrupt.") && name.hasSuffix(".json"))

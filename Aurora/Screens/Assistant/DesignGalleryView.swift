@@ -13,6 +13,7 @@ struct DesignGalleryView: View {
     /// The first conversation message belonging to the current experience.
     @State private var firstMessage = 0
     @State private var showHealthChoices = false
+    @State private var fixtureRouter = Router()
     @State private var energyVariant = EnergyVariant.populated
     @State private var healthAtAccessibilitySize = true
     /// Non-energy cards captured three hours earlier, as an old snapshot.
@@ -101,6 +102,12 @@ struct DesignGalleryView: View {
         if let raw = defaults.string(forKey: "AuroraGalleryEnergyVariant"), let variant = EnergyVariant(rawValue: raw) {
             _energyVariant = State(initialValue: variant)
         }
+        if let raw = defaults.string(forKey: "AuroraGalleryReceiptHealth"),
+           let health = ReceiptHealth.allCases.first(where: {
+               $0.rawValue.caseInsensitiveCompare(raw) == .orderedSame || String(describing: $0).caseInsensitiveCompare(raw) == .orderedSame
+           }) {
+            _receiptHealth = State(initialValue: health)
+        }
     }
 
     var body: some View {
@@ -167,13 +174,17 @@ struct DesignGalleryView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(Palette.screen)
+            .toolbarBackground(Palette.screen, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .navigationTitle("Aurora Design Gallery")
             .navigationBarTitleDisplayMode(focusCard ? .inline : .automatic)
-            .toolbarBackground(focusCard ? .visible : .automatic, for: .navigationBar)
-            .toolbarBackground(Palette.screen, for: .navigationBar)
             .accessibilityIdentifier("aurora-design-gallery")
         }
-        .environment(fixtureApp).environment(fixtureAssistant).environment(Router())
+        .environment(fixtureApp).environment(fixtureAssistant).environment(fixtureRouter)
+        .sheet(isPresented: $fixtureRouter.showHealthConnection) {
+            HealthConnectionView()
+                .environment(fixtureApp)
+        }
         .sheet(isPresented: $showHealthChoices) {
             HealthConnectionView()
                 .environment(fixtureApp)
@@ -280,7 +291,6 @@ struct DesignGalleryView: View {
             }
             Card {
                 LabeledField(label: "Amount", unit: "mg") { Text("120").font(Typography.evidence).monospacedDigit().frame(maxWidth: .infinity, alignment: .leading) }
-                Text("Manual · local time").font(Typography.source).foregroundStyle(Palette.textSecondary)
             }
             .accessibilityLabel("Labeled field sample, synthetic value")
         }
@@ -306,7 +316,8 @@ struct DesignGalleryView: View {
             var card = AssistantCard(kind: .calendar, capturedAt: fixtureApp.now, title: "Your commitments", summary: "")
             card.timeZone = fixtureApp.clock.timeZone.identifier
             card.commitments = CalendarMerge.newestCopies(Self.calendarFixtures(now: Date(timeIntervalSince1970: fixtureApp.now / 1000)))
-            fixtureAssistant.conversation.messages.append(.init(text: card.title, card: card))
+            let id = fixtureAssistant.appendCard(card, intent: .calendar)
+            fixtureAssistant.activeCards.insert(id)
         } else if kind == .repeatDrink {
             // A made-up Drip at 9:30 yesterday; nothing reads personal records.
             fixtureApp.tick()
@@ -383,15 +394,16 @@ extension DesignGalleryView {
         func at(_ dayOffset: Int, _ hour: Int, _ minute: Int = 0) -> Date {
             Calendar.current.date(byAdding: DateComponents(day: dayOffset, hour: hour, minute: minute), to: day)!
         }
-        func event(_ id: String, _ provider: CalendarProviderID, _ title: String, _ start: Date, minutes: Double, color: String, location: String? = nil, modified: TimeInterval = 0, allDay: Bool = false) -> Commitment {
+        func event(_ id: String, _ provider: CalendarProviderID, _ title: String, _ start: Date, minutes: Double, color: String, location: String? = nil, modified: TimeInterval = 0, allDay: Bool = false, canMove: Bool = false) -> Commitment {
             Commitment(id: id, calendarID: "fixture-\(provider.rawValue)", provider: provider, title: title, start: start, end: start.addingTimeInterval(minutes * 60),
-                       timeZone: TimeZone.current.identifier, revision: "fixture", canMove: false, recurring: false,
+                       timeZone: TimeZone.current.identifier, revision: "fixture", canMove: canMove, recurring: false,
                        location: location, colorHex: color, lastModified: now.addingTimeInterval(modified), allDay: allDay)
         }
         return [
             event("g1", .google, "Team standup", at(0, 9, 30), minutes: 15, color: "#039BE5", location: "Meet", modified: -60),
             event("a1", .apple, "Team standup", at(0, 9, 30), minutes: 15, color: "#34C759", modified: -3600),
             event("a2", .apple, "Dentist", at(0, 14), minutes: 45, color: "#FF9500", location: "12 Main St"),
+            event("g-overlap", .google, "Project sync", at(0, 14, 15), minutes: 45, color: "#039BE5", location: "Room 4", canMove: true),
             event("g2", .google, "Design review", at(0, 16), minutes: 60, color: "#7986CB"),
             event("a3", .apple, "Gym", at(1, 7), minutes: 60, color: "#34C759"),
             event("g3", .google, "Lunch with Alex", at(1, 12, 30), minutes: 60, color: "#F6BF26", location: "Café Luna"),

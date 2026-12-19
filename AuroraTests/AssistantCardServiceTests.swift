@@ -8,7 +8,7 @@ import Testing
     private func root() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
     private func calendars() -> CalendarService { CalendarService(providers: [], defaults: UserDefaults(suiteName: UUID().uuidString)!) }
     private func app(_ directory: URL) -> AppModel {
-        let app = AppModel(makeStore: { StateStore(directory: directory) }, legacy: { nil })
+        let app = AppModel(reminders: ReminderService(backend: DailyReminderSyncTests.ScriptedBackend()), makeStore: { StateStore(directory: directory) }, legacy: { nil })
         app.load(); return app
     }
     @Test func migrationRetainsExactSourceAndVerifiesMessages() throws {
