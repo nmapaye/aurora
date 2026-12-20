@@ -282,16 +282,16 @@ export default function App() {
             <h2 id="release-title">
               Free beta first.
               <br />
-              Then US$4.99, once.
+              Free download planned, with an optional one-time unlock.
             </h2>
           </div>
           <div className="release-grid">
             <article className="release-card">
               <h3>Planned</h3>
               <ul>
-                <li>Paid upfront, US$4.99, on the App Store</li>
+                <li>Free App Store download with a free core and a planned optional one-time advanced unlock (US$9.99 in the US storefront)</li>
                 <li>iPhone and iPad, iOS 17 or later</li>
-                <li>A free TestFlight beta before release</li>
+                <li>A separate free TestFlight beta before release</li>
               </ul>
             </article>
             <article className="release-card" id="waitlist">

@@ -7,21 +7,26 @@ acceptance, approved scope and signed distribution evidence.
 
 ## Locked release
 
-Native iPhone/iPad, English, paid US$4.99 upfront with no in-app purchases, free
-TestFlight. App Privacy label: Data Not Collected. Initial storefronts:
-US, Canada, UK, Australia, New Zealand after regional business/privacy checks.
-The current beta uses Apple-synced calendars only, including Google calendars
-synced through iOS. Direct Google OAuth is deferred; revisit paid App Store
-calendar scope before submission. No in-app purchases in v0.1.1. No cloud AI, keys, subscriptions, analytics
+Native iPhone/iPad, English; planned App Store commercial model is a free
+download with a free core plus an optional one-time advanced unlock (US$9.99 in
+the US storefront), with separate free TestFlight beta testing. App Privacy
+label: Data Not Collected. Initial storefronts: US, Canada, UK, Australia, New
+Zealand after regional business/privacy checks. The current beta uses
+Apple-synced calendars only, including Google calendars synced through iOS.
+Direct Google OAuth is deferred; revisit App Store calendar scope before
+submission. The current TestFlight beta has no live in-app purchases; the
+planned optional one-time advanced unlock is not yet deployed and remains
+separate until implemented and verified. No cloud AI, keys, subscriptions, analytics
 SDK, cross-device conversation/health sync, or medical/dosing prescriptions.
 
-Keep upfront download prices out of the native app; the App Store shows the
-price for the shopper’s storefront. If Aurora adds an in-app purchase later,
-use the matching StoreKit product’s `displayPrice` in the paywall, Settings,
-and any other in-app price copy. When the product is unavailable, show a
-loading/unavailable state rather than falling back to a US amount. Website
-and docs may show the explicitly labeled US price. Release safety checks
-native Swift and localized copy for fixed currency amounts; review future
+Keep fixed store prices out of the native app; the App Store shows the download
+listing for the shopper’s storefront. For the planned optional one-time
+advanced unlock (once implemented), use the matching StoreKit product’s
+`displayPrice` in the paywall, Settings, and any other in-app price copy. When
+the product is unavailable, show a loading/unavailable state rather than
+falling back to a US amount. Website and docs may show the explicitly labeled
+US price (with public website copy noting it is planned). Release safety checks
+native Swift and localized copy for fixed currency amounts; review planned
 IAP UI with at least one non-US storefront as well.
 
 ## Owners and milestones

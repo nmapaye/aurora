@@ -27,7 +27,7 @@ Alertness values are estimates from your own records. Aurora is a wellness app, 
 
 ## Commercial defaults
 
-Paid upfront: US$4.99 base price; free TestFlight beta. Initial English storefronts: United States, Canada, United Kingdom, Australia, and New Zealand, subject to regional review. v0.1.1 is a single upfront purchase.
+Planned App Store model: free download with a free core plus an optional one-time advanced unlock (US$9.99 in the US storefront; localized via StoreKit `displayPrice` in native UI, including Settings, with no fixed US fallback once implemented). Free TestFlight beta is separate and currently has no live in-app purchases; the planned unlock is not yet deployed or verified for submission. Initial English storefronts: United States, Canada, United Kingdom, Australia, and New Zealand, subject to regional review.
 
 App Privacy: Data Not Collected. Health, caffeine, sleep, and reaction data stay on the device and are never sent to the developer or third parties; `Aurora/PrivacyInfo.xcprivacy` declares no collected data types and no tracking. Calendar access uses EventKit; iOS may sync calendars through the account provider configured by the person. This beta does not authenticate directly with Google or call its Calendar API, and Aurora runs no server. CSV export happens only through the user-initiated share sheet.
 

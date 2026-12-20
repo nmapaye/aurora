@@ -72,10 +72,13 @@ Send feedback with a screenshot from TestFlight. Please share only details you'r
 - Export compliance: answered by `INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO` (see export-compliance.md), so App Store Connect shouldn't ask per build.
 - App Privacy label: Data Not Collected. The privacy manifest (`Aurora/PrivacyInfo.xcprivacy`) declares UserDefaults (CA92.1) and system boot time (35F9.1, 8FFB.1, for reaction-test timing); `scripts/verify-privacy-manifest.py` checks it.
 - App Store icon: must have no alpha channel (ITMS-90717). `.github/scripts/verify_app_icon.py` checks it in Release safety, and `scripts/make-icons.mjs` writes it without one.
-- If App Store Connect asks for an age rating before external testing, answer the questionnaire to match the Terms: Aurora is written for adults and has no user-generated content, web browsing or purchases.
+- If App Store Connect asks for an age rating before external testing, answer the questionnaire to match the Terms and current beta: Aurora is written for adults and the current beta has no user-generated content, web browsing, or live purchases (revisit before submitting a build with the planned optional one-time advanced unlock).
 
 ## Price
 
-The TestFlight beta is free. The planned App Store release is a US$4.99
-one-time upfront purchase, so the beta has every feature unlocked from the
-start.
+The TestFlight beta is free and separate from App Store commercialization; the
+current beta has no live in-app purchases. The planned App Store model is a
+free download with a free core plus an optional one-time advanced unlock
+(US$9.99 in the US storefront; localized via StoreKit `displayPrice` in native
+UI, including Settings, with no fixed US fallback once implemented and
+verified).
