@@ -1,7 +1,7 @@
 # Aurora App Store metadata draft
 
 This unpublished draft describes the approved Apple-synced-calendar beta candidate.
-Revisit paid App Store scope before submission, and submit only after its release
+Revisit App Store release scope before submission, and submit only after its release
 checklist passes.
 
 ## Name and subtitle
