@@ -14,9 +14,9 @@ label: Data Not Collected. Initial storefronts: US, Canada, UK, Australia, New
 Zealand after regional business/privacy checks. The current beta uses
 Apple-synced calendars only, including Google calendars synced through iOS.
 Direct Google OAuth is deferred; revisit App Store calendar scope before
-submission. The current TestFlight beta has no live in-app purchases; the
-planned optional one-time advanced unlock is not yet deployed and remains
-separate until implemented and verified. No cloud AI, keys, subscriptions, analytics
+submission. The free TestFlight beta is separate. Verify purchase availability on the
+selected beta build. Keep the planned unlock separate until signed runtime
+and storefront verification pass. No cloud AI, keys, subscriptions, analytics
 SDK, cross-device conversation/health sync, or medical/dosing prescriptions.
 
 Keep fixed store prices out of the native app; the App Store shows the download

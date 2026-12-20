@@ -114,8 +114,8 @@ Set `VITE_AURORA_APP_STORE_URL`, `VITE_AURORA_GUMROAD_URL`, and
 ## App Store and TestFlight
 
 Aurora plans a free App Store download with a free core and an optional
-one-time advanced unlock (planned at US$9.99 in the US storefront; not yet
-deployed; App Privacy label "Data Not Collected"), separate from free
+one-time advanced unlock (planned at US$9.99 in the US storefront; availability not yet
+verified; App Privacy label "Data Not Collected"), separate from free
 TestFlight beta testing, plus an optional Gumroad companion guide.
 
 See `docs/demo-release.md` for release checks and device smoke tests. Upload

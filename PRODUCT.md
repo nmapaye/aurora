@@ -46,8 +46,8 @@ confirm the App Privacy label stays Data Not Collected. Not yet settled.
 Launch (planned): free App Store download with a free core plus an optional
 one-time advanced unlock (US$9.99 in the US storefront; localized via StoreKit
 `displayPrice` in native UI, including Settings, once implemented and verified,
-with no fixed US fallback). Free TestFlight beta is separate and currently has
-no live in-app purchases; the planned unlock is not yet deployed. Current
+with no fixed US fallback). The free TestFlight beta is separate from the planned unlock;
+verify the selected beta build before stating whether purchases are available. Current
 TestFlight beta uses Apple-synced calendars only; direct Google OAuth is
 deferred. Revisit App Store calendar scope before submission. App Privacy label: Data Not Collected (Health data never
 leaves the device; Google Calendar, when connected, exchanges data directly between
