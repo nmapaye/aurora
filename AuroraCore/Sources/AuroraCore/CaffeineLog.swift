@@ -17,7 +17,7 @@ public struct CaffeinePreset: Equatable, Identifiable, Sendable {
     ]
 }
 
-public struct CustomDoseDraft: Equatable, Sendable {
+public struct CustomDoseDraft: Codable, Equatable, Sendable {
     /// The amount as typed.
     public var mg: String
     public var source: String
@@ -60,6 +60,7 @@ public enum CaffeineLog {
     static func parseAmount(_ text: String) -> Double? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return 0 }
+        guard trimmed.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
         return Double(trimmed)
     }
 
@@ -70,7 +71,7 @@ public enum CaffeineLog {
 
     public static func validate(_ draft: CustomDoseDraft, now: Millis) -> DraftValidation {
         guard let mg = parseAmount(draft.mg), isValidAmount(mg) else {
-            return .invalid("Amount must be between 1 and 1999 mg.")
+            return .invalid("Enter a whole number from 1 to 1999 mg.")
         }
         guard draft.timestamp.isFinite, draft.timestamp <= now else {
             return .invalid("Time cannot be in the future.")

@@ -35,6 +35,8 @@ public struct CaffeineDatabase: Codable, Equatable, Sendable {
         public let source: String
         public let name: String
         public let brand: String?
+        public let variant: String?
+        public let market: String?
         public let category: String
         /// Caffeine mg per 100 of `basis`.
         public let per100: Double
@@ -67,6 +69,14 @@ public struct CaffeineDatabase: Codable, Equatable, Sendable {
         public var displayName: String {
             guard let brand, !name.localizedCaseInsensitiveContains(brand) else { return name }
             return brand + " · " + name
+        }
+
+        public var variantMarketLabel: String? {
+            let parts = [variant, market].compactMap { value -> String? in
+                guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+                return trimmed
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
         }
     }
 

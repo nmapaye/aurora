@@ -61,12 +61,6 @@ public enum JSONValue: Equatable, Sendable, Decodable {
         return nil
     }
 
-    /// The largest instant JavaScript's `Date` can hold, in milliseconds
-    /// either side of the epoch. The React Native build couldn't use a time
-    /// outside it (it became an Invalid Date), and calendar arithmetic that
-    /// far out isn't meaningful, so such a time marks the record malformed.
-    static let maxInstant: Double = maxRecordTime
-
     /// A finite number inside JavaScript's `Date` range.
     var instant: Millis? {
         guard let number = finite, isValidRecordTime(number) else { return nil }

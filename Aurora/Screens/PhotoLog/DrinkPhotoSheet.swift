@@ -30,6 +30,10 @@ struct DrinkPhotoSheet: View {
     private let db = CaffeineDatabase.bundled
     /// A typed drink to choose without a photo ("I had a Red Bull").
     var typed: LocalDrinkUnderstanding.DatabaseLookup? = nil
+    #if DEBUG
+    /// Synthetic observation for Design Gallery & UI review previews.
+    var previewObservation: DrinkPhotoObservation? = nil
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -79,7 +83,7 @@ struct DrinkPhotoSheet: View {
             Task {
                 // Loaded into memory only; PhotosPicker runs out of process
                 // and needs no photo-library permission.
-                if let data = try? await item.loadTransferable(type: Data.self), let picked = UIImage(data: data) { begin(picked) }
+                if let data = try? await item.loadTransferable(type: Data.self), let picked = UIImage(data: data) { begin(picked, imageData: data) }
                 else { failure = "That photo couldn't be opened. Try another one." }
                 pickerItem = nil
             }
@@ -90,6 +94,13 @@ struct DrinkPhotoSheet: View {
                 flow.reviewTyped(typed, db: db)
                 phase = .review
             }
+            #if DEBUG
+            if let previewObservation, let db, phase == .pick {
+                app.tick()
+                flow.review(previewObservation, db: db, now: app.now)
+                phase = .review
+            }
+            #endif
         }
         .onDisappear { analysis?.cancel(); image = nil; flow.close() }
     }
@@ -160,18 +171,26 @@ struct DrinkPhotoSheet: View {
         Section {
             ForEach(card.candidates) { candidate in
                 selectableRow(candidate.entry.displayName,
-                              detail: candidate.reason == .barcode ? "Barcode match" : nil,
+                              subtitle: DrinkPhotoConfirmation.candidateDetail(for: candidate, db: db),
+                              detail: nil,
                               selected: card.entry?.id == candidate.entry.id) {
                     flow.edit { c in c.select(candidate.entry) }; typing = false; typedText = ""
                 }
+                .accessibilityIdentifier("photo-log-candidate-\(candidate.entry.id)")
             }
-            TextField("Search the database", text: $search).textInputAutocapitalization(.never).autocorrectionDisabled()
+            TextField(CaffeineSearchScope.caffeineCatalog.prompt, text: $search).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .accessibilityIdentifier("photo-log-search")
+            Text(CaffeineSearchScope.caffeineCatalog.scopeNotice)
+                .font(.caption)
+                .foregroundStyle(Palette.textSecondary)
             if !search.trimmingCharacters(in: .whitespaces).isEmpty {
                 let results = DrinkPhotoMatcher.search(search, in: db)
                 if results.isEmpty { Text(DrinkPhotoConfirmation.notInDatabaseTitle).foregroundStyle(Palette.textSecondary).accessibilityIdentifier("photo-log-search-not-found") }
                 ForEach(results) { result in
-                    selectableRow(result.entry.displayName, detail: nil, selected: card.entry?.id == result.entry.id) {
+                    selectableRow(result.entry.displayName,
+                                  subtitle: DrinkPhotoConfirmation.candidateDetail(for: result, db: db),
+                                  detail: nil,
+                                  selected: card.entry?.id == result.entry.id) {
                         flow.edit { c in c.select(result.entry) }; search = ""; typing = false; typedText = ""
                     }
                 }
@@ -183,7 +202,17 @@ struct DrinkPhotoSheet: View {
             Text(card.isNotInDatabase ? DrinkPhotoConfirmation.notInDatabaseTitle : "Drink")
                 .accessibilityIdentifier(card.isNotInDatabase ? "photo-log-not-in-database" : "photo-log-drink")
         } footer: {
-            if card.entry == nil, let ask = card.clarification(db: db) { Text(ask) }
+            if card.entry == nil {
+                VStack(alignment: .leading, spacing: Metrics.xxs) {
+                    if let ambiguity = card.ambiguityNotice {
+                        Label(ambiguity, systemImage: StatusTone.warning.symbol)
+                            .foregroundStyle(StatusTone.warning.foreground)
+                            .accessibilityIdentifier("photo-log-ambiguity")
+                    } else if let ask = card.clarification(db: db) {
+                        Text(ask)
+                    }
+                }
+            }
         }
     }
 
@@ -245,7 +274,13 @@ struct DrinkPhotoSheet: View {
                 // page, dates, credit and links stay behind (i).
                 if let amount = card.amount(db: db) {
                     HStack(spacing: Metrics.xs) {
-                        Text(amount.summary).accessibilityIdentifier("photo-log-source-summary")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(amount.summary).accessibilityIdentifier("photo-log-source-summary")
+                            if let variantMarket = card.entry?.variantMarketLabel {
+                                Text(variantMarket).font(Typography.source).foregroundStyle(Palette.textSecondary)
+                                    .accessibilityIdentifier("photo-log-variant-market")
+                            }
+                        }
                         if let info = card.sourceInfo(db: db) { SourceCreditButton(credit: info) }
                     }
                 } else if let info = card.sourceInfo(db: db) {
@@ -256,10 +291,17 @@ struct DrinkPhotoSheet: View {
         }
     }
 
-    private func selectableRow(_ title: String, detail: String?, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func selectableRow(_ title: String, subtitle: String? = nil, detail: String?, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: { Haptics.selection(); action() }) {
             HStack {
-                Text(title).foregroundStyle(Palette.textPrimary).multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(Palette.textPrimary).multilineTextAlignment(.leading)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle).font(Typography.source).foregroundStyle(Palette.textSecondary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 Spacer()
                 if let detail { Text(detail).foregroundStyle(Palette.textSecondary).monospacedDigit() }
                 if selected { Image(systemName: "checkmark").foregroundStyle(Palette.tint).accessibilityHidden(true) }
@@ -276,14 +318,19 @@ struct DrinkPhotoSheet: View {
 
     // MARK: Actions
 
-    private func begin(_ picked: UIImage) {
+    private func begin(_ picked: UIImage, imageData: Data? = nil) {
         guard let db else { return }
         failure = nil
         image = picked
         phase = .reading
         analysis?.cancel()
         analysis = Task {
-            let observation = await DrinkPhotoAnalyzer.analyze(picked)
+            let observation: DrinkPhotoObservation
+            if let imageData {
+                observation = await DrinkPhotoAnalyzer.analyze(imageData: imageData, db: db)
+            } else {
+                observation = await DrinkPhotoAnalyzer.analyze(picked, db: db)
+            }
             guard !Task.isCancelled else { return }
             app.tick()
             flow.review(observation, db: db, now: app.now)

@@ -518,6 +518,8 @@ private func reading(_ state: inout AppState) {
         // A failed entry keeps its own visible status; nothing moved behind (i).
         #expect(HealthExportStatus.failed(.saveCaffeine, nil).value == "Not exported")
         #expect(HealthExportStatus.failed(.saveCaffeine, nil).needsAttention)
+        #expect(HealthExportStatus.failed(.saveCaffeine, nil).detail.contains("Aurora’s Apple Health settings"))
+        #expect(HealthExportStatus.failed(.deleteCaffeine, nil).detail.contains("Aurora’s Apple Health settings"))
     }
 
     @Test func firstReadImportsThenIncrementalReadsAddAndDelete() async throws {

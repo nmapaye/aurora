@@ -255,8 +255,9 @@ public struct AppState: Codable, Equatable, Sendable {
     }
 
     /// Only manual entries can be corrected.
-    public mutating func updateManualSleep(id: String, start: Millis? = nil, end: Millis? = nil, note: String?? = nil) {
+    public mutating func updateManualSleep(id: String, start: Millis? = nil, end: Millis? = nil, note: String?? = nil, type: SleepType? = nil) {
         guard RecordID.isManualSleep(id), let index = sleeps.firstIndex(where: { $0.id == id }) else { return }
+        if let type { sleeps[index].type = type }
         if let start { sleeps[index].start = start }
         if let end { sleeps[index].end = end }
         if let note { sleeps[index].note = note }

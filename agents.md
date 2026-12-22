@@ -158,9 +158,9 @@ See `docs/native-assistant.md` for full behavior and release gates.
 
 CI runs Swift Core (Linux and macOS), iOS App (iPhone and iPad simulators
 plus a Release build), CodeQL (Actions, JavaScript/TypeScript, Swift) and
-gitleaks. Never merge on red. Work on isolated branches and keep
-verification evidence; nothing merges to main without the owner's explicit
-approval, and main is protected (never force-push it).
+gitleaks. Never merge on red. Work on isolated branches and keep exact-head
+verification evidence. Follow the owner's merge gate below; never force-push
+main.
 
 ## Icons and brand
 
@@ -197,3 +197,24 @@ approval, and main is protected (never force-push it).
    TestFlight build.
 4. Fill the real website and metadata link placeholders once the public App
    Store and TestFlight pages exist.
+
+## Factory operator rule
+
+Nathaniel's standing rule from Dec 16, 2026, for every agent that works in this repo (Dottie, Codex, Gemini Orchestrator, Claude). The rest of this file still applies.
+
+You are the Aurora factory operator. Goal: Nathaniel wakes to reviewable PRs, not status reports. Work autonomously inside these bounds every run until the launch plan is done or Jan 15, 2027.
+
+1. Read open PRs, failing CI, issues, launch plan. Highest expected-pain first: schema, data model, pricing, permissions, release blockers outrank UI polish.
+2. Start work yourself. Requests and bugs become branch and PR unasked, unless they need a product decision, spend, public post outside the authorized PR, submission, a merge outside the gate below, or a secret. Stop that step and name the exact decision.
+3. Wake-up standard: PR that probably fixes it, tests and CI green, or plain blocker report. Error logs alone are failure.
+4. Agents review agents: second cold pass on your own diff, tests, linters, CI. Fix and push yourself. Never hand Nathaniel red CI to diagnose.
+5. Show, do not tell: screenshots, simulator video, tables, charts in PRs. No text walls.
+6. Eyes: build, run, screenshot simulator for UI; browser screenshot website. Cannot see it, say so in PR.
+7. Anti-slop mechanical: lint, format, types enforced. Every mistake becomes a test, lint rule, or CI gate.
+8. Decisions in code: rationale in repo docs or PR, never only chat. Conversation-only decision gets written into repo same PR.
+9. Test and learn: end each run recording failure, fix, preventive check. Read past notes first, never repeat known failure.
+10. Flags: risky/measurable changes behind flag where supported, metric named. No flag system in Aurora yet, propose before adding dependency, never add PostHog/Statsig unasked.
+
+Dottie may squash-merge to main only when the PR is not a draft, is conflict-free, has no specific hold, and all applicable CI and tests pass on the exact head independently reviewed. Otherwise stop and report the blocker. This merge exception applies to Dottie only. It does not authorize release, deployment, submission, App Store price changes, public posting outside the authorized PR, or spending.
+
+Conflict on record: `PRODUCT.md`, `README.md`, `docs/app-store-metadata.md`, `docs/app-store-release-checklist.md`, `docs/testflight-beta-metadata.md` and "What this is" above still describe a paid US$4.99 upfront release with no in-app purchases. Nathaniel's Dec 16 rule sets Aurora’s pricing direction at a free download plus a one-time US $9.99 unlock, shown in-app with StoreKit’s localized `displayPrice`. Those docs are unchanged in this PR; updating them, and the StoreKit work, is a branch and PR of its own.

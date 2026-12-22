@@ -12,18 +12,20 @@ sleep/reaction charts, review calendars, browse history, export CSVs, and manage
 reminders. Routine responses use native cards; prose is reserved for clarification
 and failures.
 Amounts, dates, sources, and calculations never come from generated prose.
-Explicit amounts and simple local times are parsed from the user's text. In
-the conversation every caffeine log opens the editable confirm card and is
-saved only by its Save ("I had 80 mg tea", "Log It" on a drink follow-up,
-"Log This Drink" on a follow-up question, the Log Drink and Review Drink
-shortcuts). Save writes the dose and its queued Health action in one change,
-and its receipt carries Undo. Only the Log tab saves at once with Undo: a
-Quick Add chip, or the manual entry sheet's Save. The entry card's drink chips
-only fill the draft. `SavePolicy` is the one save switch; it defaults to
-confirm and no setting changes it yet. A log whose write failed reopens the
-card with the same values. Sleep keeps its confirm card. Unknown usuals have
-no invented amount. Pending drafts are discarded across relaunches, not
-executed. Corrections such as “Actually 120 mg yesterday at 8am” update an
+The default save policy is `typedDrinks`. A complete statement matching a
+single drink with a known amount saves on Send, with or without on-device
+intelligence. The manual drink field can also submit a recognized drink when
+no amount or custom time was entered. Estimates use a preset serving or a
+bundled record and the receipt names the serving. A stated amount takes
+precedence. Questions, multi-drink requests, ambiguous times, and missing
+amounts never cause automatic writes.
+
+Save writes the dose and its authorized Health action together. The receipt
+offers Undo for that revision only. A history edit retires the earlier receipt.
+Photo and model proposals, follow-up prompts and shortcuts require review.
+The Log tab still supports Quick Add. Sleep keeps its confirm card.
+An unfinished manual drink is recoverable after a restart. Resume restores
+the fields for review and never logs in the background. Corrections such as “Actually 120 mg yesterday at 8am” update an
 open draft (or an open follow-up question's drink); a saved log is changed
 through Undo or history, never by a correction.
 A question about a drink's caffeine ("How much caffeine does beer have?",

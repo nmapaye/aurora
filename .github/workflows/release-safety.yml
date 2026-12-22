@@ -26,3 +26,5 @@ jobs:
         run: python3 .github/scripts/verify_beta_scope.py Aurora/Info.plist Aurora/Info-Simulator.plist
       - name: Verify App Store icon has no alpha channel
         run: python3 .github/scripts/verify_app_icon.py Aurora/Assets.xcassets/AppIcon.appiconset
+      - name: Verify static agent-instruction invariants
+        run: python3 .github/scripts/verify_agent_invariants.py

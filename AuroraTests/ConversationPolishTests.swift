@@ -245,9 +245,82 @@ import Testing
         #expect(pending?.value == HealthExportStatus.pending(.saveCaffeine).value)
         #expect(pending?.detail == HealthExportStatus.pending(.saveCaffeine).detail)
         #expect(AssistantModel.healthMetric(.failed(.saveCaffeine, nil))?.missing == HealthExportStatus.failed(.saveCaffeine, nil).needsAttention)
+        #expect(pending?.source == "")
+        #expect(AssistantModel.healthMetric(.exported)?.detail == "")
         for fixture in DesignGalleryView.ReceiptHealth.allCases {
             if let status = fixture.status { #expect(AssistantModel.healthMetric(status) != nil) }
         }
+    }
+
+    @Test func receiptOmitsRepeatedSavedSummaryAndDraftSuppressesManualProvenance() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = AppModel(makeStore: { StateStore(directory: directory) }, legacy: { nil })
+        app.load()
+        let assistant = AssistantModel(calendars: CalendarService(providers: [], defaults: UserDefaults(suiteName: UUID().uuidString)!))
+        assistant.intelligenceOffOverride = true
+
+        assistant.send("Log caffeine", app: app)
+        await assistant.waitForCurrentRequest()
+        #expect(assistant.visibleDraftProvenance == nil)
+        assistant.pendingDraft?.mg = "80"
+        assistant.pendingDraft?.source = "Tea"
+        assistant.saveDose(app: app)
+
+        let receiptMessage = try #require(assistant.conversation.messages.last)
+        #expect(receiptMessage.card?.kind == .receipt)
+        #expect(receiptMessage.card?.title == "Caffeine saved")
+        #expect(receiptMessage.card?.summary == "")
+        #expect(app.state.doses.count == 1)
+
+        assistant.undoReceipt(receiptMessage, app: app)
+        #expect(app.state.doses.isEmpty)
+        #expect(assistant.conversation.messages.last?.card?.state == .undone)
+
+        // Typed drinks save on Send by default; ask for a draft so its source line shows.
+        assistant.savePolicySetting = .confirm
+        assistant.send("12oz coffee", app: app)
+        #expect(assistant.visibleDraftProvenance?.hasPrefix("USDA · FDC 171890") == true)
+        #expect(assistant.visibleDraftProvenance?.contains("local time") == false)
+    }
+
+    @Test func failedHealthReceiptRoutesToAuroraSettingsAndRetrySucceeds() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let health = ScriptedHealth()
+        health.failSaves = true
+        let app = AppModel(health: health, makeStore: { StateStore(directory: directory) }, legacy: { nil })
+        app.load()
+        app.completeOnboarding()
+        _ = await app.setHealthChoice(.writeCaffeine, enabled: true)
+
+        let assistant = AssistantModel(calendars: CalendarService(providers: [], defaults: UserDefaults(suiteName: UUID().uuidString)!))
+        assistant.intelligenceOffOverride = true
+        assistant.send("Log caffeine", app: app)
+        await assistant.waitForCurrentRequest()
+        assistant.pendingDraft?.mg = "80"
+        assistant.pendingDraft?.source = "Tea"
+        assistant.saveDose(app: app)
+
+        await app.waitForHealthExports()
+        for _ in 0..<20 where assistant.conversation.messages.last?.card?.metrics.first(where: { $0.id == "health" })?.missing != true {
+            await Task.yield()
+        }
+
+        let healthRow = try #require(assistant.conversation.messages.last?.card?.metrics.first { $0.id == "health" })
+        #expect(healthRow.value == "Not exported")
+        #expect(healthRow.missing)
+        #expect(healthRow.detail.contains("Aurora’s Apple Health settings"))
+        #expect(app.state.healthLedger.outboxSummary != nil)
+
+        let router = Router()
+        router.showHealthConnection = true
+        #expect(router.showHealthConnection)
+
+        health.failSaves = false
+        await app.retryHealthExports()
+        let savedID = try #require(app.state.doses.first?.id)
+        #expect(app.healthStatus(forDoseID: savedID) == .exported)
     }
 
     /// Fixture saves fail on demand and succeed again for a retry, inside the

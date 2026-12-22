@@ -32,6 +32,31 @@ import Testing
         return nil
     }
 
+    @Test func onlyOneClearStatementCanLogDirectly() throws {
+        for (input, mg) in [("1 coffee", "95"), ("1 cup of coffee", "95"), ("a 12oz coffee", "142"),
+                            ("1 mg tea", "1"), ("energy drink", "160"), ("celsius", "200"),
+                            ("red bull 80 mg", "80"), ("I drank one espresso", "60")] {
+            let result = try #require(T.direct(input, db: db, now: now, clock: clock), "\(input)")
+            #expect(result.draft.mg == mg)
+            #expect(SavePolicy.directDrink(result, now: now, setting: .typedDrinks) == .instantWithUndo)
+        }
+        for input in ["tea?", "should I have coffee", "no coffee", "actually tea", "2 coffees",
+                      "coffee 1.5mg", "coffee 1,5mg", "coffee -5mg", "coffee 5000mg", "coffee 0mg",
+                      "coffee 99999mg", "coffee and tea", "coffee at 11pm", "starbucks venti", "red bull",
+                      "coffee at 8am or 9am", "a big one", "coffee 20mg 30mg", "coffee tomorrow"] {
+            #expect(T.direct(input, db: db, now: now, clock: clock) == nil, "\(input)")
+        }
+        let high = try #require(T.direct("coffee 500mg", db: db, now: now, clock: clock))
+        #expect(SavePolicy.directDrink(high, now: now, setting: .typedDrinks) == .confirmCard)
+    }
+
+    @Test func napKeepsItsTypeAndTwentyHoursNeedsConfirmation() {
+        let nap = ManualSleep.Entry(start: now - 30 * minuteMs, end: now, type: .nap)
+        #expect(nap.draft?.type == .nap && !nap.needsTimeCheck)
+        #expect(ManualSleep.Entry(start: now - 20 * hourMs, end: now).needsTimeCheck)
+        #expect(ManualSleep.Entry(start: now, end: now).validate(now: now) != .valid)
+    }
+
     // MARK: Quick Add default (CPO ruling 1)
 
     @Test func bareCoffeeUsesTheQuickAddDefaultAndSaysSo() throws {
