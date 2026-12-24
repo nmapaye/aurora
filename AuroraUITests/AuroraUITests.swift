@@ -842,6 +842,43 @@ final class AuroraUITests: XCTestCase {
         signals.buttons["Reaction"].tap()
         XCTAssertTrue(app.staticTexts["Recorded reaction · 30 days"].waitForExistence(timeout: 5))
     }
+    /// The empty drink closes when Log sleep opens. Audit both rows while
+    /// they are on screen, even if the sleep card initially covers the viewport.
+    func testExpiredDrinkValuesFitWhenOpeningSleep() throws {
+        finishSetup()
+        request("Log caffeine")
+        XCTAssertTrue(app.textFields["assistant-dose-amount"].waitForExistence(timeout: 5))
+        request("Log sleep")
+        let save = app.buttons["assistant-sleep-save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertTrue(app.buttons["assistant-refresh-caffeineDraft"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["assistant-dose-save"].exists)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+
+        func expiredRow(_ label: String) -> XCUIElement {
+            let match = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", label, "Not specified")
+            return app.descendants(matching: .any).matching(match).firstMatch
+        }
+        let amount = expiredRow("Proposed amount")
+        let source = expiredRow("Source")
+        let topBar = app.navigationBars.firstMatch
+        let quick = app.descendants(matching: .any)["assistant-quick-actions"].firstMatch
+        let composer = app.textFields["assistant-composer"]
+        func rowsVisible() -> Bool {
+            guard amount.exists, source.exists else { return false }
+            let first = amount.frame
+            let second = source.frame
+            let bottom = quick.exists ? quick.frame.minY : composer.frame.minY
+            return !first.isEmpty && !second.isEmpty && first.minY >= topBar.frame.maxY
+                && first.maxY <= second.minY && second.maxY <= bottom
+        }
+        dragConversation(toward: amount, until: rowsVisible)
+        attachScreenshot("Expired drink amount and source after opening sleep")
+        XCTAssertTrue(rowsVisible(), "Both expired drink values must be visible together")
+        try app.performAccessibilityAudit(for: .textClipped)
+    }
+
     func testExpiredDraftRequiresNewReviewAfterRelaunch() {
         finishSetup()
         app.buttons["assistant-quick-Log caffeine"].tap()
@@ -878,16 +915,11 @@ final class AuroraUITests: XCTestCase {
             // Resolve existence and geometry together. Separate `exists`
             // and `frame` queries consumed the five-second readiness wait
             // on CI before XCTest could even attempt a focus tap.
-            guard let snapshot = try? input.snapshot() else { return false }
-            let frame = snapshot.frame
-            guard frame.minX.isFinite, frame.minY.isFinite, !frame.isEmpty else { return false }
-            // isHittable fails the test outright ("Activation point invalid")
-            // when the field's centre is outside the window, as it is for a
-            // moment while the keyboard moves the composer (CI, Dec 2026).
-            // Treat that as not ready yet and check again.
-            guard let window = try? appWindow.snapshot(),
-                  window.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
-            return input.isHittable
+            // A separate isHittable query can fail inside XCTest while the
+            // keyboard moves the field, even after a valid frame snapshot.
+            guard let field = try? input.snapshot(), field.isEnabled,
+                  let window = try? appWindow.snapshot() else { return false }
+            return window.frame.composerTapOffset(for: field.frame) != nil
         }
         var ownsFocus = false
         for _ in 0..<3 {
@@ -900,7 +932,14 @@ final class AuroraUITests: XCTestCase {
                 ownsFocus = true
                 break
             }
-            input.tap()
+            // Re-read both frames just before the touch. Never tap through
+            // an alert or accept the keyboard of a different field.
+            guard app.state == .runningForeground, app.alerts.count == 0,
+                  XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count == 0,
+                  let window = try? appWindow.snapshot(),
+                  let field = try? input.snapshot(), field.isEnabled,
+                  let offset = window.frame.composerTapOffset(for: field.frame) else { continue }
+            appWindow.coordinate(withNormalizedOffset: offset).tap()
             if focusedInput.waitForExistence(timeout: 2) {
                 ownsFocus = true
                 break
@@ -914,6 +953,10 @@ final class AuroraUITests: XCTestCase {
         }
         guard app.keyboards.firstMatch.waitForExistence(timeout: 5) else {
             XCTFail("request(\"\(text)\"): keyboard never appeared; not typing or sending", file: file, line: line)
+            return
+        }
+        guard focusedInput.exists else {
+            XCTFail("Composer lost focus before typing", file: file, line: line)
             return
         }
         input.typeText(text)
@@ -976,6 +1019,24 @@ final class AuroraUITests: XCTestCase {
         XCTAssertTrue(app.textFields["assistant-history-search"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["No matching records in this snapshot."].waitForExistence(timeout: 5))
     }
+    func testComposerTapOffsetRejectsInvalidSnapshots() {
+        let window = CGRect(x: 100, y: 200, width: 500, height: 400)
+        let field = CGRect(x: 320, y: 550, width: 60, height: 20)
+        let offset = window.composerTapOffset(for: field)
+        XCTAssertEqual(offset?.dx, 0.5)
+        XCTAssertEqual(offset?.dy, 0.9)
+        XCTAssertNil(window.composerTapOffset(for: .null))
+        XCTAssertNil(window.composerTapOffset(for: .zero))
+        XCTAssertNil(CGRect.infinite.composerTapOffset(for: field))
+        XCTAssertNil(window.composerTapOffset(for: field.offsetBy(dx: 0, dy: 60)))
+        XCTAssertNil(window.composerTapOffset(for: .infinite))
+        XCTAssertNil(CGRect.zero.composerTapOffset(for: field))
+        XCTAssertNil(CGRect.null.composerTapOffset(for: field))
+        XCTAssertNil(window.composerTapOffset(for: CGRect(x: CGFloat.nan, y: 550, width: 60, height: 20)))
+        XCTAssertNil(window.composerTapOffset(for: CGRect(x: 320, y: 550, width: CGFloat.infinity, height: 20)))
+        XCTAssertNil(window.composerTapOffset(for: field.offsetBy(dx: -300, dy: 0)))
+    }
+
     func testComposerQueryRejectsAnotherFieldsFocus() {
         finishSetup(); tapQuick("Log caffeine")
         let amount = app.textFields["assistant-dose-amount"]
@@ -1496,4 +1557,17 @@ final class AuroraUITests: XCTestCase {
         attachScreenshot("Static processing light")
     }
 
+}
+
+private extension CGRect {
+    func composerTapOffset(for field: CGRect) -> CGVector? {
+        guard !isNull, !isInfinite, !isEmpty,
+              !field.isNull, !field.isInfinite, !field.isEmpty,
+              [minX, minY, maxX, maxY, width, height,
+               field.minX, field.minY, field.width, field.height,
+               field.midX, field.midY].allSatisfy(\.isFinite) else { return nil }
+        let center = CGPoint(x: field.midX, y: field.midY)
+        guard contains(center) else { return nil }
+        return CGVector(dx: (center.x - minX) / width, dy: (center.y - minY) / height)
+    }
 }
