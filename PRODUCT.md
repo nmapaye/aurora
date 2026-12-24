@@ -43,9 +43,13 @@ Sync (pending verification): cross-device sync through the person's own private
 iCloud (CloudKit private database) is allowed in principle. Before shipping,
 confirm the App Privacy label stays Data Not Collected. Not yet settled.
 
-Launch (v0.1.1): paid upfront US$4.99 with no in-app purchases, free TestFlight;
-Current TestFlight beta uses Apple-synced calendars only; direct Google OAuth is
-deferred. Revisit paid App Store calendar scope before submission. App Privacy label: Data Not Collected (Health data never
+Launch (planned): free App Store download with a free core plus an optional
+one-time advanced unlock (US$9.99 in the US storefront; localized via StoreKit
+`displayPrice` in native UI, including Settings, once implemented and verified,
+with no fixed US fallback). The free TestFlight beta is separate from the planned unlock;
+verify the selected beta build before stating whether purchases are available. Current
+TestFlight beta uses Apple-synced calendars only; direct Google OAuth is
+deferred. Revisit App Store calendar scope before submission. App Privacy label: Data Not Collected (Health data never
 leaves the device; Google Calendar, when connected, exchanges data directly between
 the device and the user's own Google account, so nothing is sent to or stored by the
 developer, and Aurora runs no server; CSV export happens only through the

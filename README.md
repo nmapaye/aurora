@@ -113,9 +113,10 @@ Set `VITE_AURORA_APP_STORE_URL`, `VITE_AURORA_GUMROAD_URL`, and
 
 ## App Store and TestFlight
 
-Aurora targets a paid App Store v0.1.1 release (US$4.99 upfront, one-time
-purchase; App Privacy label "Data Not Collected"), with free TestFlight beta
-testing and an optional Gumroad companion guide.
+Aurora plans a free App Store download with a free core and an optional
+one-time advanced unlock (planned at US$9.99 in the US storefront; availability not yet
+verified; App Privacy label "Data Not Collected"), separate from free
+TestFlight beta testing, plus an optional Gumroad companion guide.
 
 See `docs/demo-release.md` for release checks and device smoke tests. Upload
 TestFlight builds with the Release (TestFlight) workflow: dispatch it manually
