@@ -7,6 +7,7 @@ struct AuroraApp: App {
     private var model: AppModel { delegate.model }
     @State private var router = Router()
     @State private var assistant = AssistantModel()
+    @State private var advancedInsights = AdvancedInsightsStore()
     @State private var caffeineShortcut = CaffeineReviewHandoff.shared
     @Environment(\.scenePhase) private var scenePhase
 
@@ -22,6 +23,8 @@ struct AuroraApp: App {
                 .environment(model)
                 .environment(router)
                 .environment(assistant)
+                .environment(advancedInsights)
+                .task { await advancedInsights.listen() }
                 .preferredColorScheme(model.colorScheme)
                 .tint(Palette.tint)
                 .task {
@@ -45,6 +48,7 @@ struct AuroraApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         Task { await model.foregroundSync() }
+                        Task { await advancedInsights.refresh() }
                     } else if phase == .background {
                         BackgroundRefresh.schedule(enabled: backgroundRefreshWanted)
                     }
