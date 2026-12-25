@@ -177,7 +177,16 @@ test("public pages ship without placeholders and link the terms", async () => {
   assert.ok(terms.includes("Beta terms"));
   assert.ok(terms.includes("may be wrong"));
   assert.ok(terms.includes("not medical advice"));
-  assert.ok(terms.includes("US$4.99"));
+  const homeHtml = renderToStaticMarkup(createElement(App));
+  for (const page of [homeHtml, terms]) {
+    assert.match(page, /planned\b.*free\b.*download/i);
+    assert.match(page, /free core features/i);
+    assert.match(page, /optional one-time upgrade for advanced features/i);
+    assert.match(page, /local price shown before purchase/i);
+    assert.doesNotMatch(page, /\$4\.99/i);
+    assert.doesNotMatch(page, /paid upfront/i);
+    assert.doesNotMatch(page, /no in-app purchases/i);
+  }
   for (const page of ["privacy.html", "support.html"]) {
     const html = await readFile(new URL(page, dir), "utf8");
     assert.ok(html.includes('href="terms.html"'), page);

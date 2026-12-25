@@ -289,7 +289,7 @@ export default function App() {
             <article className="release-card">
               <h3>Planned</h3>
               <ul>
-                <li>Free App Store download with a free core and a planned optional one-time advanced unlock (US$9.99 in the US storefront)</li>
+                <li>Planned free App Store download with free core features and an optional one-time upgrade for advanced features (local price shown before purchase)</li>
                 <li>iPhone and iPad, iOS 17 or later</li>
                 <li>A separate free TestFlight beta before release</li>
               </ul>
