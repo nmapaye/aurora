@@ -178,15 +178,24 @@ test("public pages ship without placeholders and link the terms", async () => {
   assert.ok(terms.includes("may be wrong"));
   assert.ok(terms.includes("not medical advice"));
   const homeHtml = renderToStaticMarkup(createElement(App));
-  for (const page of [homeHtml, terms]) {
-    assert.match(page, /planned\b.*free\b.*download/i);
-    assert.match(page, /free core features/i);
-    assert.match(page, /optional one-time upgrade for advanced features/i);
-    assert.match(page, /local price shown before purchase/i);
-    assert.doesNotMatch(page, /\$4\.99/i);
-    assert.doesNotMatch(page, /paid upfront/i);
-    assert.doesNotMatch(page, /no in-app purchases/i);
+  const releaseSection = homeHtml.match(/<section id="release"[\s\S]*?<\/section>/)?.[0];
+  const priceSection = terms.match(/<h2>Price and Purchase<\/h2>[\s\S]*?(?=<h2>)/)?.[0];
+  assert.ok(releaseSection, "missing release section");
+  assert.ok(priceSection, "missing Price and Purchase section");
+  assert.match(releaseSection, /Planned free App Store download/);
+  assert.match(priceSection, /planned as a free download/);
+  for (const section of [releaseSection, priceSection]) {
+    assert.match(section, /free core features/i);
+    assert.match(section, /optional one-time upgrade for advanced features/i);
+    assert.match(section, /local price shown before purchase/i);
+    assert.doesNotMatch(section, /(?:\p{Sc}|USD)\s*\d|\d\s*(?:\p{Sc}|USD\b)/iu);
+    assert.doesNotMatch(section, /\bup[-\s]?front\b/i);
+    assert.doesNotMatch(section, /\bno[-\s]+(?:iaps?|in[-\s]?app[-\s]+purchases?)\b/i);
   }
+  assert.match(terms, /Last updated: December 25, 2026/);
+  assert.match(homeHtml, /coming soon/i);
+  assert.match(priceSection, /TestFlight beta is free/i);
+  assert.match(priceSection, /refunds are handled by Apple/i);
   for (const page of ["privacy.html", "support.html"]) {
     const html = await readFile(new URL(page, dir), "utf8");
     assert.ok(html.includes('href="terms.html"'), page);
