@@ -411,6 +411,10 @@ struct AssistantCardView: View {
         case .caffeineDraft: caffeineEditor
         case .sleepDraft: sleepEditor
         case .energy, .briefing:
+            if card.kind == .energy, card.state != .failed, !card.summary.isEmpty {
+                Text(card.summary).font(Typography.explanation).foregroundStyle(Palette.textSecondary)
+                    .accessibilityIdentifier("assistant-grounded-explanation")
+            }
             evidence
             if card.kind == .briefing {
                 if card.state == .loading { ProgressView("Reading selected commitments…") }
